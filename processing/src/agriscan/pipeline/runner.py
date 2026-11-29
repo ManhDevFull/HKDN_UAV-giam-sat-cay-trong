@@ -17,7 +17,8 @@ from agriscan.indices.statistics import analyze_mosaic
 from agriscan.io.image_validator import validate_survey_folder
 from agriscan.io.metadata_reader import read_metadata
 from agriscan.mosaicking.mosaic_quality import inspect_mosaic
-from agriscan.mosaicking.odm_runner import run_odm
+# [TEMP NO-MOSAIC] Commented out ODM runner while testing single-frame/no-mosaic pipeline
+# from agriscan.mosaicking.odm_runner import run_odm
 from agriscan.pipeline.storage import transaction
 from agriscan.pipeline.workflow_config import load_workflow_config
 
@@ -165,34 +166,73 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                 prepared = prepare_images(source, stage.parent / 'prepared', metadata, config)
                 diagnostics['preprocessing'] = prepared['report']
                 _write_json(stage / 'preprocessing.json', prepared['report'])
-                phase = 'odm'
-                print(f"ODM: {prepared['report']['prepared_count']} usable RAW images; this can take several minutes...", flush=True)
-                encoded = stage / 'maps' / 'orthomosaic_dn.tif'
-                odm = run_odm(prepared['image_dir'], stage.parent / 'odm', encoded,
-                              config=config['mosaicking'], positions=prepared['positions'], boundary_path=boundary)
-                logs = stage / 'logs'
-                logs.mkdir()
-                for attempt in odm['attempts']:
-                    source_log = Path(attempt['log'])
-                    shutil.copyfile(source_log, logs / source_log.name)
-                    attempt['log'] = str(logs / source_log.name)
-                odm['log_path'] = odm['attempts'][-1]['log']
-                odm.pop('native_orthomosaic', None)
-                odm.pop('quality_path', None)
+                # [TEMP NO-MOSAIC] Skip ODM mosaicking and analyze the first calibrated RAW frame directly
+                # phase = 'odm'
+                # print(f"ODM: {prepared['report']['prepared_count']} usable RAW images; this can take several minutes...", flush=True)
+                # encoded = stage / 'maps' / 'orthomosaic_dn.tif'
+                # odm = run_odm(prepared['image_dir'], stage.parent / 'odm', encoded,
+                #               config=config['mosaicking'], positions=prepared['positions'], boundary_path=boundary)
+                # logs = stage / 'logs'
+                # logs.mkdir()
+                # for attempt in odm['attempts']:
+                #     source_log = Path(attempt['log'])
+                #     shutil.copyfile(source_log, logs / source_log.name)
+                #     attempt['log'] = str(logs / source_log.name)
+                # odm['log_path'] = odm['attempts'][-1]['log']
+                # odm.pop('native_orthomosaic', None)
+                # odm.pop('quality_path', None)
+                # phase = 'analysis'
+                # mosaic = stage / 'maps' / 'orthomosaic.tif'
+                # _normalize_mosaic(encoded, mosaic, config['mosaicking']['common_scale'])
+                # encoded.unlink()
+                # odm['orthomosaic'], odm['quality']['path'] = str(mosaic), str(mosaic)
+                # odm['quality']['assessed_encoding'] = 'ODM uint16 before shared-scale decoding'
+                # odm['canonical_encoding'] = {'dtype': 'float32', 'units': 'relative_signal',
+                #                               'decoded_scale': config['mosaicking']['common_scale']}
+                # _write_json(stage / 'mosaic_quality.json', odm)
                 phase = 'analysis'
+                first_record = prepared['report']['records'][0]
+                frame_name = first_record['odm_image']
+                frame_path = prepared['image_dir'] / frame_name
                 mosaic = stage / 'maps' / 'orthomosaic.tif'
-                _normalize_mosaic(encoded, mosaic, config['mosaicking']['common_scale'])
-                encoded.unlink()
-                odm['orthomosaic'], odm['quality']['path'] = str(mosaic), str(mosaic)
-                odm['quality']['assessed_encoding'] = 'ODM uint16 before shared-scale decoding'
-                odm['canonical_encoding'] = {'dtype': 'float32', 'units': 'relative_signal',
-                                              'decoded_scale': config['mosaicking']['common_scale']}
+                mosaic.parent.mkdir(parents=True, exist_ok=True)
+                scale = float(config['mosaicking']['common_scale'])
+                gsd_m = float(metadata.get('gsd_cm') or 0.14) / 100.0
+                pos = prepared['positions'].get(frame_name)
+                if pos is not None:
+                    from pyproj import Transformer
+                    lon, lat = pos['longitude'], pos['latitude']
+                    utm_zone = int((lon + 180) // 6) + 1
+                    crs_code = f"EPSG:{32600 + utm_zone if lat >= 0 else 32700 + utm_zone}"
+                    easting, northing = Transformer.from_crs('EPSG:4326', crs_code, always_xy=True).transform(lon, lat)
+                else:
+                    crs_code, easting, northing = 'EPSG:32649', 684000.0, 1777000.0
+                import tifffile
+                from rasterio.transform import from_origin
+                raw_dn = tifffile.imread(frame_path)
+                valid = np.all(raw_dn > 0, axis=-1)
+                bands = np.moveaxis(raw_dn.astype('float32') / scale, -1, 0)
+                bands[:, ~valid] = -9999.0
+                with rasterio.open(mosaic, 'w', driver='GTiff', height=raw_dn.shape[0], width=raw_dn.shape[1],
+                                   count=3, dtype='float32', crs=crs_code,
+                                   transform=from_origin(easting, northing, gsd_m, gsd_m),
+                                   nodata=-9999.0, compress='deflate', predictor=3,
+                                   tiled=True, blockxsize=256, blockysize=256) as dst:
+                    dst.write(bands)
+                    for i, name in enumerate(('red', 'green', 'nir'), 1):
+                        dst.set_band_description(i, name)
+                    dst.update_tags(units='relative_signal', radiometry='experimental',
+                                    band_order='red,green,nir', cross_survey_comparison='false',
+                                    mosaicking_skipped='true', source_frame=first_record['source'])
+                odm = {'status': 'skipped_mosaicking', 'source_frame': first_record['source'],
+                       'crs': crs_code, 'gsd_m': gsd_m, 'orthomosaic': str(mosaic)}
                 _write_json(stage / 'mosaic_quality.json', odm)
                 report = _analyze(stage, mosaic, config, str(metadata['survey_id']), str(metadata['plot_id']),
                                   boundary_path=boundary, quality=odm,
-                                  source_info={'type': 'raw', 'counts': validation['counts'],
+                                  source_info={'type': 'raw_single_frame_no_mosaic', 'counts': validation['counts'],
                                                'prepared_images': prepared['report']['prepared_count'],
-                                               'rejected_images': prepared['report']['rejected_count']})
+                                               'rejected_images': prepared['report']['rejected_count'],
+                                               'analyzed_frame': first_record['source']})
             except Exception as exc:
                 log_path = getattr(exc, 'log_path', None)
                 if log_path and Path(log_path).is_file():

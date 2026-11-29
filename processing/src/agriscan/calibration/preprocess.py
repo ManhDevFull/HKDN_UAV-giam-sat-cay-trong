@@ -106,9 +106,10 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
         if any(flag in correction['quality']['flags'] for flag in ('low_signal', 'no_valid_pixels')):
             rejected.append(dict(record, reason='unusable_signal', quality_flags=correction['quality']['flags']))
             continue
-        if position is None:
-            rejected.append(dict(record, reason='missing_valid_GPS'))
-            continue
+        # [TEMP NO-MOSAIC] Allow images without GPS when mosaicking is disabled
+        # if position is None:
+        #     rejected.append(dict(record, reason='missing_valid_GPS'))
+        #     continue
         stack = np.stack([planes['R'], (planes['G1'] + planes['G2']) / 2, planes['B']], axis=-1)
         valid = np.isfinite(stack).all(axis=-1)
         record['joint_valid_fraction'] = float(np.count_nonzero(valid) / valid.size)
@@ -122,8 +123,9 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
             rejected.append(dict(record, reason='common_scale_overflow; lower mosaicking.common_scale'))
             continue
         capture_day = _capture_day(path, capture)
-        if capture_day is not None and capture_days and capture_day not in capture_days:
-            raise ValueError('Usable RAW images span multiple capture days; split them into separate surveys before mosaicking')
+        # [TEMP NO-MOSAIC] Allow multiple capture days when mosaicking is disabled
+        # if capture_day is not None and capture_days and capture_day not in capture_days:
+        #     raise ValueError('Usable RAW images span multiple capture days; split them into separate surveys before mosaicking')
         if capture_day is not None:
             capture_days.add(capture_day)
         record['capture_day'] = capture_day
@@ -137,7 +139,8 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
                          description=description,
                          extratags=[(271, 's', 0, 'MAPIR', False), (272, 's', 0, 'Survey3W_RGN', False),
                                     (37386, '2I', 1, (337, 100), False), (41989, 'H', 1, 19, False)])
-        positions[name] = position
+        if position is not None:
+            positions[name] = position
         record['odm_image'] = name
         record['status'] = 'prepared'
         records.append(record)
@@ -151,7 +154,10 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
               'warnings': [] if records and all(record['capture_day'] is not None for record in records) else ['Capture day is missing for some usable images; survey/flight consistency needs verification from Group A'],
               'position_source': 'paired JPG EXIF GPS; no positions invented'}
     (output_dir / 'preprocessing.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
-    minimum = config.get('mosaicking', {}).get('min_images', 3)
-    if len(records) < minimum:
-        raise ValueError(f'Only {len(records)} usable geotagged RAW images; ODM needs at least {minimum}. See preprocessing report.')
+    # [TEMP NO-MOSAIC] Do not require >= 3 geotagged images for ODM when mosaicking is disabled
+    # minimum = config.get('mosaicking', {}).get('min_images', 3)
+    # if len(records) < minimum:
+    #     raise ValueError(f'Only {len(records)} usable geotagged RAW images; ODM needs at least {minimum}. See preprocessing report.')
+    if not records:
+        raise ValueError('No usable RAW images prepared. See preprocessing report.')
     return {'image_dir': image_dir, 'positions': positions, 'report': report}
