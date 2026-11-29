@@ -2,7 +2,45 @@
 
 Lệnh dưới chạy **tại thư mục gốc repo**, Linux, Python 3.10+, Docker hoạt động (`docker info`). Khuyến nghị RAM 16 GB, đĩa trống tùy số ảnh.
 
-## Cài một lần
+## Chạy test nhanh (tạm tắt ghép ảnh ODM)
+
+> **Lưu ý nhánh hiện tại**: bước ghép ảnh ODM (Docker) đang được **tạm thời comment** để test thẳng pipeline hiệu chuẩn → NDVI → tách đất/bóng → chia ô lưới → cảnh báo A/B trên ảnh RAW. Không cần chạy Docker ở bước này.
+
+### 1. Chuẩn bị ảnh đầu vào (`assets/`)
+1. Tạo thư mục `assets/raw/` tại **thư mục gốc repo** (nếu đã có ảnh test cũ thì xóa sạch `assets/raw/*` trước).
+2. Tải bộ ảnh MAPIR Survey3W RGN (gồm các cặp `.RAW` + `.JPG` cùng tên/cùng lần chụp) và chép toàn bộ vào `assets/raw/`.
+3. Tạo/kiểm tra file `assets/metadata.json` tại `assets/metadata.json` (cập nhật `survey_id`, `plot_id`, `datetime_start`, `datetime_end`, `image_count` bằng số lượng file `.RAW` trong `assets/raw/`, giữ nguyên `camera.model: "MAPIR Survey3W"`, `camera.filter: "RGN"`).
+
+### 2. Cài môi trường & chạy 1 lệnh
+Chạy tại **thư mục gốc repo** (Linux):
+
+```bash
+python -m venv processing/.venv
+processing/.venv/bin/python -m pip install -e ./processing
+
+# Kiểm tra đầu vào hợp lệ
+processing/.venv/bin/agriscan validate assets
+
+# Chạy toàn bộ pipeline từ thư mục ảnh thô ra bản đồ & cảnh báo
+processing/.venv/bin/agriscan process --input assets --experimental
+```
+
+Chạy thử trên dữ liệu mẫu (có sẵn vùng cây yếu để xem cảnh báo A/B):
+```bash
+processing/.venv/bin/agriscan demo
+```
+
+### 3. Xem kết quả đầu ra
+- Kết quả ảnh thật nằm trong `processing/output/assets/` (hoặc `processing/output/demo/` nếu chạy `demo`):
+  - `manifest.json`, `summary.json`: tổng hợp kết quả, thống kê pixel/lưới và thông tin `platform_survey` cho backend.
+  - `maps/ndvi_preview.png`: ảnh xem nhanh bản đồ NDVI.
+  - `maps/ndvi.tif`, `maps/*_mask.tif`, `maps/grid_id.tif`: raster NDVI, mặt nạ thực vật/bóng/đất trống và ô lưới.
+  - `maps/grid.geojson`, `maps/statistics.csv`, `maps/statistics.json`: thống kê từng ô lưới (đã kèm `unit_code`, `center_point`, `index_name`, `mean_value`, `pixel_count` khớp schema backend).
+  - `alerts/alerts.geojson`, `alerts/alerts.csv`: danh sách cảnh báo Phương pháp A/B đã xếp hạng ưu tiên.
+
+---
+
+## Cài một lần (khi bật lại ghép ảnh ODM)
 
 ```bash
 python -m venv processing/.venv

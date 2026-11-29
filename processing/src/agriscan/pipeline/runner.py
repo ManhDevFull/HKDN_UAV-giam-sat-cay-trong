@@ -99,6 +99,9 @@ def _analyze(stage: Path, mosaic: Path, config: dict, survey_id: str, plot_id: s
                 'analysis_eligibility': eligibility, 'band_order': ['red', 'green', 'nir'], 'units': 'relative_signal',
                 'geojson_crs': 'EPSG:4326', 'raster_crs': indices['crs'], 'paths': paths,
                 'summary': 'summary.json', 'config': 'workflow.yaml',
+                'platform_survey': {'survey_code': survey_id, 'processing_status': 'COMPLETED',
+                                    'metadata_path': 'summary.json', 'orthomosaic_path': paths['orthomosaic'],
+                                    'ndvi_path': paths['ndvi']},
                 'backend_import': 'Map survey_id/plot_id/unit_id codes to backend UUIDs before import'}
     import yaml
     (stage / 'workflow.yaml').write_text(yaml.safe_dump(config, sort_keys=False), encoding='utf-8')

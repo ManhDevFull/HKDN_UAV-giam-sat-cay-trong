@@ -245,16 +245,25 @@ def analyze_mosaic(
                         qa_flags.append("low_coverage")
                     if not vegetation_count:
                         qa_flags.append("no_vegetation")
+                    summary_stats = _summarize(ndvi[vegetation])
+                    center_wgs84 = mapping(_reproject(cell.centroid, unproject))
+                    unit_code = f"{plot_id}:{col}:{row}"
                     record = {
-                        "survey_id": str(survey_id), "plot_id": str(plot_id), "unit_id": f"{plot_id}:{col}:{row}",
+                        "survey_id": str(survey_id), "plot_id": str(plot_id), "unit_id": unit_code,
+                        "unit_code": unit_code, "center_point": center_wgs84, "index_name": "NDVI",
                         "raster_id": int(raster_id), "row": int(row), "col": int(col), "cell_size_m": cell_size,
                         "area_m2": float(cell.area), "total_pixel_count": total_count, "valid_pixel_count": valid_count,
-                        "vegetation_pixel_count": vegetation_count, "shadow_pixel_count": int(np.count_nonzero(selected & (shadow_source.read(1, window=window) == 1))),
+                        "vegetation_pixel_count": vegetation_count, "pixel_count": vegetation_count,
+                        "shadow_pixel_count": int(np.count_nonzero(selected & (shadow_source.read(1, window=window) == 1))),
                         "bare_soil_pixel_count": int(np.count_nonzero(selected & (bare_source.read(1, window=window) == 1))),
                         "vegetation_fraction": vegetation_count / valid_count if valid_count else 0.0,
                         "coverage_fraction": coverage, "vegetation_area_m2": vegetation_count * pixel_area,
                         "valid_area_m2": valid_count * pixel_area, "qa_usable": not qa_flags, "qa_flags": qa_flags,
-                        **_summarize(ndvi[vegetation]), "geometry": mapping(cell),
+                        **summary_stats,
+                        "mean_value": summary_stats["mean_ndvi"], "median_value": summary_stats["median_ndvi"],
+                        "std_value": summary_stats["std_ndvi"], "min_value": summary_stats["min_ndvi"],
+                        "max_value": summary_stats["max_ndvi"],
+                        "geometry": mapping(cell),
                         "geometry_wgs84": mapping(_reproject(cell, unproject)),
                     }
                     records.append(record)
@@ -268,7 +277,7 @@ def analyze_mosaic(
     paths["grid_geojson"].write_text(json.dumps(feature_collection, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     paths["statistics_json"].write_text(json.dumps({"survey_id": survey_id, "plot_id": plot_id, "crs_metadata": crs_metadata,
                                                         "summary": counts, "records": records}, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
-    csv_fields = [k for k in records[0] if k not in ("geometry", "geometry_wgs84")] if records else ["survey_id", "plot_id", "unit_id", "mean_ndvi"]
+    csv_fields = [k for k in records[0] if k not in ("geometry", "geometry_wgs84", "center_point")] if records else ["survey_id", "plot_id", "unit_id", "mean_ndvi"]
     with paths["statistics_csv"].open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=csv_fields, extrasaction="ignore")
         writer.writeheader()

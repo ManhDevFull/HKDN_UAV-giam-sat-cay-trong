@@ -121,7 +121,8 @@ def generate_alerts(
     alerts = rank_alerts(merged, config=options, survey_id=survey_id, plot_id=plot_id, total_area_m2=total_area)
     features = []
     for alert in alerts:
-        properties = {key: value for key, value in alert.items() if key not in {"geometry", "row", "col"}}
+        properties = {key: value for key, value in alert.items() if key not in {"geometry", "row", "col", "center_point", "geometry_wgs84"}}
+        properties.setdefault("unit_code", alert.get("unit_id"))
         features.append({"type": "Feature", "geometry": alert["geometry"], "properties": properties})
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
