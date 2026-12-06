@@ -1,0 +1,38 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Large raster & raw imagery files
+*.tif
+*.tiff
+*.raw
+*.img
+*.bil
+*.bip
+*.bsq
+*.las
+*.laz
+
+# Storage runtime data (keep directory structure)
+storage/raw/*
+storage/processed/*
+storage/uploads/*
+!storage/**/.gitkeep
+
+# Backend
+backend/target/
+backend/.mvn/
+backend/*.jar
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
