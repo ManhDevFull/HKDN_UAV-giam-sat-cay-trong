@@ -1,0 +1,67 @@
+services:
+  # 1. Local PostGIS (chi bat khi chay: docker compose --profile local-db up -d)
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: agriscan-postgis
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-agriscan}
+      POSTGRES_USER: ${DB_USER:-agriscan}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-agriscan_secret}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - agriscan_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-agriscan} -d ${DB_NAME:-agriscan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 2. One-off Flyway migration (chi chay khi muon day V1..V6 len Aiven ma khong can bat Backend)
+  flyway-migrate:
+    image: flyway/flyway:10
+    container_name: agriscan-flyway
+    profiles: ["migrate"]
+    command: >
+      -url=${DB_URL}
+      -user=${DB_USERNAME}
+      -password=${DB_PASSWORD}
+      -baselineOnMigrate=true
+      migrate
+    volumes:
+      - ./backend/src/main/resources/db/migration:/flyway/sql:ro
+
+  # 3. Spring Boot Backend (tu dong chay Flyway V1..V6 khi khoi dong + cung cap REST API)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agriscan-backend
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: ${DB_URL}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    ports:
+      - "8080:8080"
+
+  # 4. React + Vite + Leaflet Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: agriscan-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  agriscan_pgdata:

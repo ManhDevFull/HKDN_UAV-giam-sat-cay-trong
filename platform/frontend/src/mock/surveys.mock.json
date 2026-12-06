@@ -1,0 +1,32 @@
+[
+  {
+    "id": "demo-survey-001",
+    "demoLabel": "DEMO",
+    "plotId": "demo-plot-001",
+    "plotName": "Vườn Lúa ST25 - Khu A1 (DEMO)",
+    "surveyCode": "SRV-20261120-A1-DEMO",
+    "startedAt": "2026-11-20T07:30:00Z",
+    "endedAt": "2026-11-20T08:15:00Z",
+    "acquisitionMethod": "drone",
+    "operator": "Nguyễn Văn An",
+    "cameraModel": "DJI Mavic 3 Multispectral",
+    "cameraFilter": "NIR + RedEdge",
+    "processingStatus": "COMPLETED",
+    "orthomosaicPath": null
+  },
+  {
+    "id": "demo-survey-002",
+    "demoLabel": "DEMO",
+    "plotId": "demo-plot-002",
+    "plotName": "Vườn Xoài Cát Hòa Lộc - Khu B2 (DEMO)",
+    "surveyCode": "SRV-20261122-B2-DEMO",
+    "startedAt": "2026-11-22T09:00:00Z",
+    "endedAt": null,
+    "acquisitionMethod": "handheld",
+    "operator": "Trần Minh Quân",
+    "cameraModel": "MicaSense RedEdge-P",
+    "cameraFilter": "5-band Multispectral",
+    "processingStatus": "PENDING",
+    "orthomosaicPath": null
+  }
+]
