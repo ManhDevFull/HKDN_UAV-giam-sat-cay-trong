@@ -11,11 +11,16 @@ const apiClient = axios.create({
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    const data = error.response?.data;
     const message =
-      error.response?.data?.message ||
+      data?.message ||
       error.message ||
       'Không thể kết nối đến máy chủ AgriScan';
-    return Promise.reject(new Error(message));
+    const err = new Error(message);
+    if (Array.isArray(data?.rowErrors)) {
+      err.rowErrors = data.rowErrors;
+    }
+    return Promise.reject(err);
   }
 );
 

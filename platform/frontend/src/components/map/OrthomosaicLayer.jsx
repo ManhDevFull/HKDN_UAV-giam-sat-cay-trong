@@ -61,30 +61,42 @@ function resolveApiBaseOrigin() {
   return apiBase.replace(/\/api\/?$/, '');
 }
 
-/**
- * Resolves how the orthomosaic should be rendered:
- * 1. XYZ TileLayer if URL contains {z}/{x}/{y}
- * 2. ImageOverlay if an HTTP/API image URL is available
- * 3. Fallback DEMO ImageOverlay fitted to the selected plot boundary
- */
-export function resolveOrthomosaicSource(survey, plot) {
-  const rawUrl = survey?.orthomosaicUrl || survey?.orthomosaicPath || '';
-
-  if (rawUrl && rawUrl.includes('{z}') && rawUrl.includes('{x}') && rawUrl.includes('{y}')) {
-    return { mode: 'tiles', url: rawUrl, isDemo: false };
+function isBrowserImagePath(rawUrl) {
+  const clean = rawUrl.split('?')[0].toLowerCase();
+  if (clean.endsWith('.tif') || clean.endsWith('.tiff')) {
+    return false;
   }
-
-  const isHttpOrApiPath =
+  return (
     rawUrl.startsWith('http://') ||
     rawUrl.startsWith('https://') ||
     rawUrl.startsWith('/api/') ||
-    rawUrl.startsWith('/storage/');
+    rawUrl.startsWith('/storage/')
+  );
+}
 
-  if (isHttpOrApiPath) {
-    const fullUrl = rawUrl.startsWith('/') ? `${resolveApiBaseOrigin()}${rawUrl}` : rawUrl;
-    const bounds = survey?.orthomosaicBounds || getBoundsFromPlot(plot);
-    if (bounds) {
-      return { mode: 'image', url: fullUrl, bounds, isDemo: Boolean(survey?.demoLabel) };
+/**
+ * Resolves how the orthomosaic should be rendered:
+ * 1. XYZ TileLayer if URL contains {z}/{x}/{y}
+ * 2. ImageOverlay if a browser-renderable HTTP/API image URL (or ndviPreviewUrl) is available
+ * 3. Fallback DEMO ImageOverlay fitted to the selected plot boundary
+ */
+export function resolveOrthomosaicSource(survey, plot) {
+  const candidates = [
+    survey?.orthomosaicUrl,
+    survey?.orthomosaicPath,
+    survey?.ndviPreviewUrl,
+  ].filter(Boolean);
+
+  for (const rawUrl of candidates) {
+    if (rawUrl.includes('{z}') && rawUrl.includes('{x}') && rawUrl.includes('{y}')) {
+      return { mode: 'tiles', url: rawUrl, isDemo: false };
+    }
+    if (isBrowserImagePath(rawUrl)) {
+      const fullUrl = rawUrl.startsWith('/') ? `${resolveApiBaseOrigin()}${rawUrl}` : rawUrl;
+      const bounds = survey?.orthomosaicBounds || getBoundsFromPlot(plot);
+      if (bounds) {
+        return { mode: 'image', url: fullUrl, bounds, isDemo: Boolean(survey?.demoLabel) };
+      }
     }
   }
 

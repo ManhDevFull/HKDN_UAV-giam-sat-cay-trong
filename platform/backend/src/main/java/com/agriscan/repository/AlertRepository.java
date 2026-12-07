@@ -11,4 +11,12 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
     List<Alert> findBySurveyId(UUID surveyId);
 
     List<Alert> findByStatus(String status);
+
+    long countBySurveyId(UUID surveyId);
+
+    boolean existsBySurveyId(UUID surveyId);
+
+    boolean existsByAlertCode(String alertCode);
+
+    void deleteBySurveyId(UUID surveyId);
 }

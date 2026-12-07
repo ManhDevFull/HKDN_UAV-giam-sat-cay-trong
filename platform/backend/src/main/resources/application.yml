@@ -5,6 +5,11 @@ spring:
   application:
     name: agriscan-backend
 
+  servlet:
+    multipart:
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:500MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:1024MB}
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/agriscan}
     username: ${DB_USERNAME}
@@ -29,3 +34,5 @@ spring:
 agriscan:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  storage:
+    root: ${STORAGE_ROOT:./storage}
