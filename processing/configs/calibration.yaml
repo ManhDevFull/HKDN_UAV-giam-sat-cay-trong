@@ -2,11 +2,37 @@ calibration:
   enabled: true
 
   reflectance:
-    method: null
+    method: empirical_line
     target_type: MAPIR T4P-R25
+    dark_level: 0.0
+    roi_trim_fraction: 0.2
+    # Nominal reference reflectance values for MAPIR T4P-R25 panels (0.0 - 1.0).
+    # Replace with the exact lab calibration sheet values supplied with your physical target.
+    panel_reflectance:
+      black:
+        red: 0.020
+        green: 0.020
+        nir: 0.020
+      dark_gray:
+        red: 0.210
+        green: 0.210
+        nir: 0.210
+      light_gray:
+        red: 0.440
+        green: 0.440
+        nir: 0.440
+      white:
+        red: 0.850
+        green: 0.850
+        nir: 0.850
 
   vignetting:
     enabled: false
 
   quality_check:
     enabled: true
+    white_level: 4095
+    max_saturation_ratio: 0.01
+    min_mean_ratio: 0.05
+    max_illumination_drift_ratio: 0.15
+    g1_max_deviation_percent: 5.0

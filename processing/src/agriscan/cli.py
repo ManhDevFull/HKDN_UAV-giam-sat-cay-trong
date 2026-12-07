@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from agriscan.calibration.band_extractor import extract_bands_from_raw
+from agriscan.calibration.reflectance import (
+    calibrate_raw_image,
+    verify_calibration_stability,
+)
 from agriscan.io.image_validator import validate_survey_folder
 from agriscan.io.metadata_reader import read_metadata
 from agriscan.io.raw_reader import read_raw
@@ -50,6 +54,23 @@ def main() -> None:
     bands.add_argument('--camera-config', type=Path, default=Path('configs/camera.yaml'))
     bands.add_argument('--full-res', action='store_true')
 
+    cal = commands.add_parser(
+        'calibrate-reflectance',
+        help='Apply fitted reflectance models (JSON) to a MAPIR RAW file and export float32 TIFF',
+    )
+    cal.add_argument('raw_path', type=Path, help='Path to .RAW file')
+    cal.add_argument('--models', type=Path, required=True, help='JSON file mapping band -> {slope, intercept}')
+    cal.add_argument('--output', type=Path, default=Path('output/reflectance'))
+    cal.add_argument('--metadata', type=Path, default=None)
+
+    g1 = commands.add_parser(
+        'verify-g1',
+        help='Verify Milestone G1 criterion (<5% reflectance deviation across timepoints)',
+    )
+    g1.add_argument('measurements_json', type=Path, help='JSON list of timepoint reflectance measurements')
+    g1.add_argument('--max-deviation', type=float, default=5.0)
+    g1.add_argument('--reference-mode', choices=('mean', 'first'), default='mean')
+
     args = parser.parse_args()
     try:
         if args.command == 'validate':
@@ -74,6 +95,26 @@ def main() -> None:
                 keep_half_resolution=keep_half,
             )
             print(json.dumps(band_report, indent=2, ensure_ascii=False))
+        elif args.command == 'calibrate-reflectance':
+            models = json.loads(args.models.read_text(encoding='utf-8'))
+            survey_meta = read_metadata(args.metadata, strict=False) if args.metadata else None
+            cal_report = calibrate_raw_image(
+                args.raw_path,
+                args.output,
+                models=models,
+                survey_metadata=survey_meta,
+            )
+            print(json.dumps(cal_report, indent=2, ensure_ascii=False))
+        elif args.command == 'verify-g1':
+            measurements = json.loads(args.measurements_json.read_text(encoding='utf-8'))
+            g1_report = verify_calibration_stability(
+                measurements,
+                max_deviation_percent=args.max_deviation,
+                reference_mode=args.reference_mode,
+            )
+            print(json.dumps(g1_report, indent=2, ensure_ascii=False))
+            if not g1_report['passed']:
+                raise SystemExit(1)
         elif args.command == 'demo':
             run_demo(output_dir=args.output, config_path=args.config)
         elif args.command == 'analyze':
