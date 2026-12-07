@@ -42,8 +42,11 @@ def _relative_paths(value, stage: Path):
         return {key: _relative_paths(item, stage) for key, item in value.items()}
     if isinstance(value, list):
         return [_relative_paths(item, stage) for item in value]
-    if isinstance(value, str) and value.startswith(str(stage) + '/'):
-        return Path(value).relative_to(stage).as_posix()
+    if isinstance(value, str):
+        prefix_posix = str(stage) + '/'
+        prefix_win = str(stage) + '\\'
+        if value.startswith(prefix_posix) or value.startswith(prefix_win):
+            return Path(value).relative_to(stage).as_posix()
     return value
 
 

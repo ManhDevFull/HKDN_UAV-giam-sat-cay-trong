@@ -202,11 +202,15 @@ def _command(runtime: str, image: str, workspace: Path, container: str, settings
         concurrency, feature_quality, pc_quality = 1, "medium", "low"
     elif retry_kind == "features":
         min_features, feature_quality = max(20000, min_features), "high"
-    args = [runtime, "run", "--rm", "--name", container,
-            "--user", f"{os.getuid()}:{os.getgid()}", "--network", "none",
-            "--cpus", str(concurrency), "--volume", f"{workspace}:/datasets",
-            "--workdir", "/datasets/survey",
-            "--security-opt", "no-new-privileges", "--cap-drop", "ALL"]
+    args = [runtime, "run", "--rm", "--name", container]
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        args.extend(["--user", f"{os.getuid()}:{os.getgid()}"])
+    args.extend([
+        "--network", "none",
+        "--cpus", str(concurrency), "--volume", f"{workspace}:/datasets",
+        "--workdir", "/datasets/survey",
+        "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+    ])
     if settings.get("memory_gb") is not None:
         memory = _bounded_number(settings, "memory_gb", 16, 2, 2048)
         args.extend(["--memory", f"{memory:g}g"])

@@ -14,8 +14,13 @@ import tempfile
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - the ODM workflow targets POSIX hosts.
+except ImportError:
     fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 
 MARKER = '.agriscan-output.json'
@@ -100,30 +105,48 @@ def _validate_output(path: Path, input_id: str) -> None:
 def _output_lock(target: Path):
     """Keep the lock inode: unlinking it would allow two independent writers.
 
-    flock state belongs to the open descriptor, so process termination releases
+    Lock state belongs to the open descriptor, so process termination releases
     the lock immediately. The small persistent file itself never means locked.
     """
-    if fcntl is None:
-        raise RuntimeError('Safe output locking requires a POSIX host (Linux/macOS); run the workflow in Linux or WSL')
+    if fcntl is None and msvcrt is None:
+        raise RuntimeError('Safe output locking requires POSIX fcntl or Windows msvcrt')
     lock = target.parent / f'.{target.name}.lock'
+    if lock.is_symlink():
+        raise ValueError(f'Cannot open output lock safely: {lock}')
     flags = os.O_CREAT | os.O_RDWR | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
     try:
         fd = os.open(lock, flags, 0o600)
     except OSError as exc:
         raise ValueError(f'Cannot open output lock safely: {lock}') from exc
+    locked_windows = False
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode) or os.fstat(fd).st_nlink != 1:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             raise ValueError('Output lock must be a regular file without hard links')
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError(f'Output is locked by another run ({lock.name}); wait for that run to finish') from exc
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError(f'Output is locked by another run ({lock.name}); wait for that run to finish') from exc
+        else:
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                locked_windows = True
+            except OSError as exc:
+                raise ValueError(f'Output is locked by another run ({lock.name}); wait for that run to finish') from exc
         # Keep the inode empty and immutable. A killed metadata write must not
         # turn a released kernel lock into an unusable half-written lock file.
         if os.fstat(fd).st_size:
             raise ValueError('Output lock path contains an unrelated file')
         yield
     finally:
+        if locked_windows and msvcrt is not None:
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
         os.close(fd)
 
 
