@@ -49,6 +49,8 @@ def load_workflow_config(path: Path | None = None) -> dict:
         return value
 
     odm = config['mosaicking']
+    if 'enabled' in odm and type(odm['enabled']) is not bool:
+        raise ValueError('mosaicking.enabled must be true or false')
     number('mosaicking', 'max_concurrency', minimum=1, maximum=64, integer=True)
     number('mosaicking', 'memory_gb', minimum=2, maximum=2048)
     number('mosaicking', 'timeout_seconds', minimum=1, maximum=172800)

@@ -24,6 +24,7 @@ def main() -> None:
     process.add_argument('--config', type=Path, help='Optional workflow YAML override')
     process.add_argument('--boundary', type=Path, help='Optional WGS84 plot Polygon GeoJSON')
     process.add_argument('--experimental', action='store_true', help='Allow unvalidated relative NDVI; no cross-survey comparison')
+    process.add_argument('--no-mosaic', action='store_true', help='Skip ODM mosaicking and analyze single calibrated RAW frame')
     analyze = commands.add_parser('analyze', help='Analyze an existing verified 3-band linear float32 mosaic')
     analyze.add_argument('mosaic', type=Path)
     analyze.add_argument('--survey-id', required=True)
@@ -82,7 +83,8 @@ def main() -> None:
                              experimental=args.experimental, boundary_path=args.boundary)
         else:
             run_pipeline(args.config, args.input, output_dir=args.output,
-                         experimental=args.experimental, boundary_path=args.boundary)
+                         experimental=args.experimental, boundary_path=args.boundary,
+                         no_mosaic=args.no_mosaic)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         raise SystemExit(1) from None

@@ -190,7 +190,16 @@ def _bounded_number(settings: dict, key: str, default: float, low: float, high: 
     return int(value) if integer else value
 
 
-def _command(runtime: str, image: str, workspace: Path, container: str, settings: dict, retry_kind: str | None) -> list[str]:
+def _command(
+    runtime: str,
+    image: str,
+    workspace: Path,
+    container: str,
+    settings: dict,
+    retry_kind: str | None,
+    *,
+    has_gcp: bool = False,
+) -> list[str]:
     concurrency = _bounded_number(settings, "max_concurrency", min(4, os.cpu_count() or 1), 1, 64, integer=True)
     feature_quality = str(settings.get("feature_quality", "high"))
     pc_quality = str(settings.get("pc_quality", "medium"))
@@ -223,6 +232,8 @@ def _command(runtime: str, image: str, workspace: Path, container: str, settings
         args.extend(["--matcher-neighbors", "8", "--feature-type", "sift"])
     if settings.get("fast_orthophoto", False):
         args.append("--fast-orthophoto")
+    if has_gcp:
+        args.extend(["--gcp", "/datasets/survey/gcp_list.txt"])
     if retry_kind:
         args.append("--rerun-all")
     return args
@@ -267,6 +278,7 @@ def run_odm(
     config: dict,
     positions: dict | None = None,
     boundary_path: Path | None = None,
+    gcp_file: Path | None = None,
 ) -> dict[str, Any]:
     """Create and quality-check an orthomosaic, retaining bounded-attempt logs.
 
@@ -299,13 +311,17 @@ def run_odm(
     _runtime_check(runtime)
     (project / "images").mkdir(parents=True)
     _write_positions(images, positions, project / "geo.txt")
+    has_gcp = False
+    if gcp_file is not None and Path(gcp_file).is_file():
+        shutil.copy2(gcp_file, project / "gcp_list.txt")
+        has_gcp = True
     for path in images:
         shutil.copy2(path, project / "images" / path.name)
     attempts: list[dict] = []
     retry_kind = None
     for attempt in range(max_retries + 1):
         container = f"agriscan-odm-{uuid4().hex[:12]}"
-        command = _command(runtime, image, work_dir, container, settings, retry_kind)
+        command = _command(runtime, image, work_dir, container, settings, retry_kind, has_gcp=has_gcp)
         log_path = work_dir / f"odm-attempt-{attempt + 1}.log"
         with log_path.open("w", encoding="utf-8") as log:
             log.write("Command: " + json.dumps(command, ensure_ascii=False) + "\n")
