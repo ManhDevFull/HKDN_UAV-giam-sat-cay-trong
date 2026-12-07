@@ -76,6 +76,10 @@ def load_workflow_config(path: Path | None = None) -> dict:
     number('anomaly', 'absolute_threshold', minimum=-1, maximum=1)
     if number('anomaly', 'spatial_z_threshold') >= 0:
         raise ValueError('anomaly.spatial_z_threshold must be negative')
+    if 'temporal_drop_threshold' in config['anomaly']:
+        number('anomaly', 'temporal_drop_threshold', minimum=0, maximum=2)
+    if 'temporal_drop_ratio_threshold' in config['anomaly']:
+        number('anomaly', 'temporal_drop_ratio_threshold', minimum=0, maximum=1)
     number('anomaly', 'min_valid_pixels', minimum=1, integer=True)
     number('anomaly', 'min_vegetation_fraction', minimum=0, maximum=1)
     number('anomaly', 'min_coverage_fraction', minimum=0, maximum=1)

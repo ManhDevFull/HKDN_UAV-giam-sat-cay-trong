@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
+from agriscan.anomalies.temporal import compare_survey_outputs
 from agriscan.calibration.band_extractor import extract_bands_from_raw
 from agriscan.io.image_validator import validate_survey_folder
 from agriscan.io.metadata_reader import read_metadata
@@ -50,6 +51,15 @@ def main() -> None:
     bands.add_argument('--camera-config', type=Path, default=Path('configs/camera.yaml'))
     bands.add_argument('--full-res', action='store_true')
 
+    compare = commands.add_parser(
+        'compare-surveys',
+        help='Method C: detect temporal NDVI drops between two processed survey directories',
+    )
+    compare.add_argument('--current', type=Path, required=True, help='Current processed survey directory')
+    compare.add_argument('--reference', type=Path, required=True, help='Reference (previous) processed survey directory')
+    compare.add_argument('--output', type=Path, required=True, help='Output directory for temporal alerts')
+    compare.add_argument('--config', type=Path, default=None, help='Optional workflow YAML override')
+
     args = parser.parse_args()
     try:
         if args.command == 'validate':
@@ -74,6 +84,12 @@ def main() -> None:
                 keep_half_resolution=keep_half,
             )
             print(json.dumps(band_report, indent=2, ensure_ascii=False))
+        elif args.command == 'compare-surveys':
+            from agriscan.pipeline.workflow_config import load_workflow_config
+
+            cfg = load_workflow_config(args.config)
+            report = compare_survey_outputs(args.current, args.reference, args.output, config=cfg)
+            print(json.dumps(report, indent=2, ensure_ascii=False))
         elif args.command == 'demo':
             run_demo(output_dir=args.output, config_path=args.config)
         elif args.command == 'analyze':

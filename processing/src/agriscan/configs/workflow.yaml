@@ -29,6 +29,8 @@ grid:
 anomaly:
   absolute_threshold: 0.35
   spatial_z_threshold: -1.5
+  temporal_drop_threshold: 0.10
+  temporal_drop_ratio_threshold: 0.15
   min_valid_pixels: 10
   min_vegetation_fraction: 0.1
   min_coverage_fraction: 0.2
