@@ -52,21 +52,7 @@ def extract_rgn_bands(
     survey_metadata: dict[str, Any] | None = None,
     keep_half_resolution: bool | None = None,
 ) -> dict[str, Any]:
-    """Extract verified spectral bands (Red 660nm, Green 550nm, NIR 850nm) from a Bayer mosaic.
-
-    Args:
-        mosaic: 2D numpy array of shape (H, W) with even dimensions.
-        camera_config: Optional dictionary loaded from configs/camera.yaml.
-        survey_metadata: Optional dictionary loaded from survey metadata.json.
-        keep_half_resolution: If True (default), retain native 2x2 Bayer plane resolution
-            (H/2, W/2). If False, resize each band back to full sensor dimensions (H, W)
-            using bilinear interpolation.
-
-    Returns:
-        Dictionary containing:
-            - "bands": dict mapping band name ("red", "green", "nir") -> 2D float32 ndarray
-            - "metadata": band mapping, wavelengths, shapes, and per-band statistics
-    """
+    """Tách mảng Bayer đã giải mã thành 3 kênh phổ RGN đã xác nhận: Red (660nm), Green (550nm), NIR (850nm)."""
     cam_cfg = (camera_config or {}).get("camera", {}) if camera_config else {}
     bands_cfg = (camera_config or {}).get("bands", {}) if camera_config else {}
     survey_cam = (survey_metadata or {}).get("camera", {}) if survey_metadata else {}
