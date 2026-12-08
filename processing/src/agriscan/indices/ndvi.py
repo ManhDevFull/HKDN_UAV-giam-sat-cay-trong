@@ -15,12 +15,7 @@ def calculate_ndvi(
     nodata: float = NDVI_NODATA,
     epsilon: float = 1e-12,
 ) -> np.ndarray:
-    """Compute (NIR - Red)/(NIR + Red) without interpreting dark/invalid pixels.
-
-    Inputs must already share their geometry, scale and radiometric correction.
-    A negative reflectance, masked value, non-finite sample or zero denominator
-    is invalid, rather than a plausible NDVI of zero.
-    """
+    """Tính chỉ số NDVI = (NIR - Red) / (NIR + Red); giữ nguyên nodata (-9999.0) cho pixel lỗi, âm hoặc mẫu số = 0."""
     red_values = np.asarray(np.ma.filled(np.ma.asarray(red, dtype=np.float32), np.nan))
     nir_values = np.asarray(np.ma.filled(np.ma.asarray(nir, dtype=np.float32), np.nan))
     if red_values.shape != nir_values.shape:

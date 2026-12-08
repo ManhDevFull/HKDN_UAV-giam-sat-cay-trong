@@ -6,7 +6,13 @@ import statistics
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agriscan.anomalies.absolute import anomaly_config, config_mapping, eligible_units, method_enabled, setting
+from agriscan.anomalies.absolute import (
+    anomaly_config,
+    config_mapping,
+    eligible_units,
+    method_enabled,
+    setting,
+)
 
 
 def spatial_threshold(config: Mapping[str, Any] | None = None) -> float:
@@ -24,7 +30,7 @@ def spatial_threshold(config: Mapping[str, Any] | None = None) -> float:
 def spatial_analysis(
     records: Sequence[Mapping[str, Any]], config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Use the same eligible vegetation units for reference and detection."""
+    """Phương pháp B (Dị thường không gian): tính Z-score so sánh từng ô với mặt bằng chung của toàn vườn trong cùng đợt khảo sát."""
     options = anomaly_config(config)
     threshold = spatial_threshold(options)
     minimum = setting(options, "min_spatial_units", 3, minimum=3)

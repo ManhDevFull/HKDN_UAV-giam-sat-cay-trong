@@ -19,12 +19,7 @@ def build_masks(
     brightness_min: float = 0.03,
     reflectance_scale: float = 1.0,
 ) -> dict[str, np.ndarray]:
-    """Keep weak vegetation above threshold; reject low Red+NIR signal.
-
-    brightness_min is a fixed threshold for (Red + NIR)/reflectance_scale.
-    It is never adapted from each image's histogram. These configurable masks
-    are screening heuristics, not a ground-truth land-cover classification.
-    """
+    """Tách 3 lớp mặt nạ: bóng râm (shadow), đất trống (bare_soil) và thực vật hợp lệ (vegetation) theo ngưỡng cấu hình."""
     red = np.asarray(np.ma.filled(np.ma.asarray(red, dtype=np.float32), np.nan))
     nir = np.asarray(np.ma.filled(np.ma.asarray(nir, dtype=np.float32), np.nan))
     ndvi = np.asarray(ndvi)

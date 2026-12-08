@@ -116,7 +116,7 @@ def absolute_threshold(config: Mapping[str, Any] | None = None) -> float:
 def detect_absolute(
     records: Sequence[Mapping[str, Any]], config: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return method A candidates; the threshold is experimental, not diagnostic."""
+    """Phương pháp A (Ngưỡng tuyệt đối): đánh dấu các ô thực vật có mean_ndvi thấp hơn ngưỡng cấu hình."""
     options = anomaly_config(config)
     threshold = absolute_threshold(options)
     scale = setting(options, "absolute_strength_scale", 0.2, minimum=1e-12)

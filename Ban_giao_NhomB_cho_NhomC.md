@@ -1,204 +1,123 @@
-# HƯỚNG DẪN BÀN GIAO DỮ LIỆU TỪ NHÓM B SANG NHÓM C (AGRISCAN)
+# BÀN GIAO NHÓM B SANG NHÓM C — DỰ ÁN AGRISCAN
 
-> Tài liệu này quy định **hợp đồng dữ liệu (Data Contract)**, danh mục tệp sản phẩm, quy trình chuyển giao và checklist nghiệm thu giữa **Nhóm B (Xử lý ảnh & Phân tích)** và **Nhóm C (Backend, Database & Frontend)**.
-
----
-
-## 1. Nguyên tắc bàn giao
-
-1. **Không đẩy dữ liệu lớn lên GitHub**: Các tệp ảnh RAW, GeoTIFF (`orthomosaic.tif`, `ndvi.tif`, `*_mask.tif`), mảng `.npy` và thư mục `processing/output/` không được commit lên Git. Chuyển giao qua thư mục lưu trữ dùng chung (Drive/NAS/Storage nội bộ) hoặc tải trực tiếp qua API của Nhóm C.
-2. **Không truyền đường dẫn ổ đĩa cục bộ cho Backend**: Nhóm B không gửi đường dẫn máy cá nhân (vd `D:\...`) để Backend tự đọc. Mọi dữ liệu phải được gửi dạng tệp upload (`multipart/form-data`) để Backend kiểm tra và tự sinh đường dẫn lưu trữ trong `AgriScan-Storage/`.
-3. **Thống nhất hệ tọa độ (CRS)**:
-   - Tất cả tệp **GeoJSON** (`grid.geojson`, `alerts.geojson`) sử dụng hệ tọa độ địa lý **WGS84 (`EPSG:4326`)** (kinh độ, vĩ độ) để lưu trực tiếp vào PostGIS (`SRID 4326`) và hiển thị trên Leaflet/MapLibre.
-   - Tất cả tệp **GeoTIFF** (`orthomosaic.tif`, `ndvi.tif`, `*_mask.tif`, `grid_id.tif`) sử dụng hệ tọa độ chiếu theo mét (**UTM**, vd `EPSG:32648` / `EPSG:32649`) để đảm bảo tính toán diện tích và ô lưới chính xác.
-4. **Ranh giới khoa học**: Mọi cảnh báo trong `alerts.geojson` là **vùng cần kiểm tra thực địa (sàng lọc)**, tuyệt đối không hiển thị thành chẩn đoán bệnh trên giao diện Web. Dữ liệu thử nghiệm từ `agriscan demo` phải gắn nhãn `DEMO/MOCK` trên giao diện, không trộn với khảo sát thật.
+> Tài liệu này tổng hợp **danh sách đầy đủ các chức năng Nhóm B đã hoàn thành**, **gói dữ liệu bàn giao sang Nhóm C** (Data Contract) và **hướng dẫn chi tiết cách Nhóm C sử dụng** để tích hợp vào Backend (Spring Boot + PostgreSQL/PostGIS) và Frontend (ReactJS + Bản đồ).
 
 ---
 
-## 2. Cấu trúc gói kết quả bàn giao
+## 1. Danh sách các chức năng Nhóm B đã hoàn thành
 
-Mỗi đợt khảo sát sau khi chạy pipeline Nhóm B sẽ tạo ra **một thư mục đầu ra duy nhất** tại `processing/output/<ten-khao-sat>/` (hoặc thư mục chỉ định bởi `--output`):
+### 1.1. Các chức năng lõi trên nhánh chính của Nhóm B (`processing/`)
+1. **Kiểm tra hợp đồng đầu vào A → B (`agriscan validate`)**:
+   - Đọc và kiểm tra schema `metadata.json` (`survey_id`, `plot_id`, thời gian ISO 8601, `acquisition_method`, `camera.model/filter/bands`).
+   - Quét thư mục `raw/` phát hiện file hỏng/0-byte, trùng lặp SHA-256, lệch cặp `.RAW`/`.JPG`, thiếu ảnh tấm chuẩn và đọc EXIF/GPS từ ảnh `.JPG`.
+2. **Giải mã RAW 12-bit MAPIR Survey3W & Tách 3 kênh phổ (`read-raw`, `extract-bands`)**:
+   - Giải nén trực tiếp định dạng nhị phân 12-bit packed headerless (`18,000,000 bytes` → `3000×4000` `uint16`).
+   - Tách 3 kênh phổ `Red (660nm)`, `Green (550nm)`, `NIR (850nm)` ra file `.tif` (hỗ trợ cả độ phân giải Bayer gốc `1500×2000` và nội suy `--full-res` `3000×4000`).
+3. **Tiền xử lý bức xạ & Khử tối góc (`calibration/preprocess.py`, `processing/radiometry.py`)**:
+   - Ghép cặp `.RAW` với `.JPG` đi kèm lấy EXIF thời gian phơi sáng, ISO và tọa độ GPS.
+   - Khử tối góc (vignetting) bằng ma trận đa thức Chebyshev chuẩn nhà sản xuất (`survey3w.json`) và chuẩn hóa phơi sáng.
+4. **Ghép ảnh trực giao & Cổng kiểm định chất lượng (`mosaicking/odm_runner.py`, `mosaic_quality.py`)**:
+   - Tích hợp OpenDroneMap (`opendronemap/odm:3.5.6`) bảo toàn 3 băng đa phổ `Red/Green/NIR` và kiểm tra tiêu chí ghép `≥ 90%` ảnh, không tách khối.
+5. **Tính chỉ số NDVI, Tách nền & Chia ô lưới mét (`indices/ndvi.py`, `masking.py`, `statistics.py`)**:
+   - Tính NDVI (`float32`, `NoData = -9999.0`), tách riêng 3 lớp mặt nạ: **Thực vật** (`NDVI > 0.2`), **Đất trống** (`NDVI ≤ 0.2`), **Bóng râm** (`Red + NIR < 0.03`).
+   - Chia ô lưới mét cố định (`1.0m × 1.0m`, neo theo tọa độ UTM) với mã `unit_code` ổn định `<plot_id>:<col>:<row>` và tính thống kê (`mean`, `median`, `std`, `min`, `max`, `p10`, `p90`, `pixel_count`) chỉ trên pixel thực vật.
+6. **Phát hiện bất thường (Phương pháp A & B), Gom cụm & Xếp hạng ưu tiên (`anomalies/`)**:
+   - **Phương pháp A (Ngưỡng tuyệt đối)**: Cảnh báo các ô thực vật có `mean_ndvi < 0.35`.
+   - **Phương pháp B (Dị thường không gian)**: Tính Z-score so với toàn vườn trong cùng đợt khảo sát; cảnh báo khi `z < -1.5`.
+   - **Gom cụm & Xếp hạng**: Gộp các ô cảnh báo liền cạnh (4 hướng) thành một Polygon, tính `priority_score` (`0–100`) theo trọng số (`0.7` độ lệch + `0.2` diện tích + `0.1` đồng thuận A/B), gán `severity` (`low`/`medium`/`high`) và mã `ALT-...`.
+7. **Pipeline 1 lệnh & Bộ kiểm thử tự động (`cli.py`, `runner.py`, `storage.py`, `tests/`)**:
+   - Giao dịch ghi kết quả an toàn (nếu lần chạy mới lỗi sẽ giữ nguyên kết quả cũ) và chế độ `agriscan demo` tạo nhanh dữ liệu mẫu đầy đủ cho Nhóm C test.
+
+### 1.2. Các tính năng bổ sung đã hoàn thành
+- Hiệu chỉnh phản xạ bằng tấm chuẩn `MAPIR T4P-R25` (ELM 2–4 ô & 1-point), kiểm tra chất lượng bão hòa/lệch sáng trước–sau (`M2.3`, `M2.5`) và kiểm chứng Mốc G1 (`< 5%`).
+- Phương pháp C — phát hiện dị thường theo thời gian (`M5.3`) giữa 2 đợt khảo sát cùng `plot_id` (`agriscan compare-surveys`).
+- Bổ sung chỉ số **GNDVI**, **SAVI** (`M4.2`) và thanh chú giải màu (colorbar/legend) trên `ndvi_preview.png` (`M4.6`).
+- Đọc `gcp/gcp_points.csv` xuất `gcp_list.txt` cho ODM (`M3.3`) và tùy chọn bật/tắt ODM bằng `mosaicking.enabled` / `--no-mosaic`.
+- Tương thích khóa file `msvcrt` để chạy trực tiếp toàn bộ CLI trên Windows PowerShell.
+
+---
+
+## 2. Gói dữ liệu Nhóm B bàn giao cho Nhóm C
+
+Sau khi chạy xong 1 đợt khảo sát, Nhóm B bàn giao **1 thư mục kết quả duy nhất** (`processing/output/<ten-khao-sat>/`, lưu trên Drive/Storage dùng chung, **không commit lên Git**):
 
 ```text
 <ten-khao-sat>/
-├── manifest.json                 # Danh mục tổng & ánh xạ đường dẫn tương đối cho Backend
-├── summary.json                  # Processing Report (thống kê tổng, trạng thái, chất lượng)
-├── workflow.yaml                 # Bản sao cấu hình thực chạy (đảm bảo tái lập)
-├── validation.json               # Kết quả kiểm tra đầu vào từ Nhóm A (khi chạy từ RAW)
-├── preprocessing.json            # Báo cáo tiền xử lý bức xạ & danh sách ảnh bị loại
-├── mosaic_quality.json           # Báo cáo chất lượng ghép ảnh Orthomosaic
+├── manifest.json                 # Danh mục tổng & đường dẫn tương đối tới mọi tệp sản phẩm
+├── summary.json                  # Báo cáo xử lý (trạng thái, số ảnh, số ô lưới, tổng cảnh báo)
+├── workflow.yaml                 # Cấu hình thực chạy để đảm bảo khả năng tái lập
 ├── maps/
-│   ├── orthomosaic.tif           # Ảnh đa phổ 3 băng (red, green, nir), float32, UTM
-│   ├── ndvi.tif                  # Raster chỉ số NDVI, float32, UTM
-│   ├── vegetation_mask.tif       # Mặt nạ thực vật (uint8: 0/1, nodata=255)
-│   ├── shadow_mask.tif           # Mặt nạ bóng râm (uint8: 0/1, nodata=255)
-│   ├── bare_soil_mask.tif        # Mặt nạ đất trống (uint8: 0/1, nodata=255)
-│   ├── grid_id.tif               # Raster mã ô lưới (uint32, nodata=0)
-│   ├── grid.geojson              # Danh sách các ô lưới phân tích (WGS84 EPSG:4326)
-│   ├── statistics.json           # Thống kê chỉ số theo từng ô lưới (JSON)
-│   ├── statistics.csv            # Thống kê chỉ số theo từng ô lưới (CSV)
-│   └── ndvi_preview.png          # Ảnh màu xem nhanh NDVI (chỉ để xem trước)
+│   ├── orthomosaic.tif           # GeoTIFF 3 băng (red, green, nir), float32, nodata=-9999.0, UTM
+│   ├── ndvi.tif                  # GeoTIFF 1 băng NDVI [-1, 1], float32, nodata=-9999.0, UTM
+│   ├── vegetation_mask.tif       # GeoTIFF mặt nạ thực vật (uint8: 1=cây, 0=khác, nodata=255)
+│   ├── shadow_mask.tif           # GeoTIFF mặt nạ bóng râm (uint8: 0/1, nodata=255)
+│   ├── bare_soil_mask.tif        # GeoTIFF mặt nạ đất trống (uint8: 0/1, nodata=255)
+│   ├── grid_id.tif               # GeoTIFF mã ô lưới (uint32, nodata=0)
+│   ├── grid.geojson              # Danh sách ô phân tích (Polygon WGS84 EPSG:4326)
+│   ├── statistics.json           # Thống kê chỉ số theo từng ô (khớp bảng index_values)
+│   ├── statistics.csv            # Bảng thống kê dạng CSV
+│   └── ndvi_preview.png          # Ảnh màu xem nhanh NDVI (chỉ dùng xem trước)
 └── alerts/
-    ├── alerts.geojson            # Danh sách cảnh báo bất thường + Polygon WGS84
+    ├── alerts.geojson            # Danh sách cảnh báo + Polygon WGS84 EPSG:4326 (khớp bảng alerts)
     ├── alerts.csv                # Bảng cảnh báo dạng CSV
     └── anomaly_report.json       # Báo cáo chi tiết quá trình phát hiện bất thường
 ```
 
----
+### Quy ước ánh xạ Schema sang Database của Nhóm C (PostgreSQL + PostGIS)
+> **Nguyên tắc**: Nhóm B xuất mã dạng chuỗi (`survey_id`, `plot_id`, `unit_code`). Backend Nhóm C ánh xạ các mã chuỗi này sang khóa chính `UUID` trong Database. Toàn bộ GeoJSON đều dùng hệ tọa độ **WGS84 (`EPSG:4326`)**.
 
-## 3. Quy ước kỹ thuật của từng loại tệp
-
-### 3.1. Tệp Raster (GeoTIFF)
-
-| Tệp | Số băng | Thứ tự băng | Kiểu dữ liệu | NoData | CRS | Ghi chú |
-| :--- | :---: | :--- | :---: | :---: | :---: | :--- |
-| `maps/orthomosaic.tif` | 3 | `1: red`, `2: green`, `3: nir` | `float32` | `-9999.0` | UTM (mét) | Lưu file/object storage, không lưu pixel vào DB |
-| `maps/ndvi.tif` | 1 | `1: ndvi` | `float32` | `-9999.0` | UTM (mét) | Giá trị hợp lệ trong `[-1.0, 1.0]` |
-| `maps/vegetation_mask.tif` | 1 | `1: vegetation_mask` | `uint8` | `255` | UTM (mét) | `1` = thực vật, `0` = không phải thực vật |
-| `maps/shadow_mask.tif` | 1 | `1: shadow_mask` | `uint8` | `255` | UTM (mét) | `1` = bóng râm |
-| `maps/bare_soil_mask.tif` | 1 | `1: bare_soil_mask` | `uint8` | `255` | UTM (mét) | `1` = đất trống |
-| `maps/grid_id.tif` | 1 | `1: grid_id` | `uint32` | `0` | UTM (mét) | Liên kết `raster_id` trong `statistics.json` |
-
-### 3.2. Ánh xạ Schema giữa file Nhóm B và Database Nhóm C
-
-> **Lưu ý quan trọng về khóa chính (`UUID`)**: Nhóm B xuất các mã định danh dạng chuỗi (`survey_id`, `plot_id`, `unit_code`). Khi import vào PostgreSQL/PostGIS, **Backend Nhóm C ánh xạ các mã chuỗi này sang khóa chính `UUID`** của các bảng tương ứng.
-
-#### A. Bảng `surveys` ← `manifest.json` & `summary.json`
-Khối `platform_survey` trong `manifest.json`:
-```json
-{
-  "survey_code": "survey_2026-11-02_plot-A_001",
-  "processing_status": "COMPLETED",
-  "metadata_path": "summary.json",
-  "orthomosaic_path": "maps/orthomosaic.tif",
-  "ndvi_path": "maps/ndvi.tif"
-}
-```
-- Backend cập nhật `processing_status = "COMPLETED"` và lưu đường dẫn tệp sau khi lưu vào `AgriScan-Storage/`.
-
-#### B. Bảng `analysis_units` ← `maps/grid.geojson`
-Mỗi `Feature` trong `maps/grid.geojson`:
-- `properties.unit_code` → `analysis_units.unit_code` (định dạng ổn định `<plot_id>:<col>:<row>`, unique theo `(plot_id, unit_code)`).
-- `geometry` (Polygon WGS84) → `analysis_units.geometry` (`GEOMETRY(POLYGON, 4326)`).
-- `properties.center_point` (Point WGS84) → `analysis_units.center_point` (`GEOMETRY(POINT, 4326)`).
-- `properties.area_m2` → `analysis_units.area_m2`.
-
-#### C. Bảng `index_values` ← `maps/statistics.json` (mảng `records`)
-| Trường trong `statistics.json` | Cột bảng `index_values` | Kiểu dữ liệu | Ý nghĩa |
-| :--- | :--- | :---: | :--- |
-| `survey_id` | `survey_id` (map sang UUID) | string → UUID | Mã đợt khảo sát |
-| `unit_code` | `unit_id` (map sang UUID) | string → UUID | Mã đơn vị phân tích |
-| `index_name` | `index_name` | string | `"NDVI"` (sau này thêm `"GNDVI"`, `"SAVI"`) |
-| `mean_value` | `mean_value` | double / null | Giá trị NDVI trung bình trên pixel thực vật |
-| `median_value` | `median_value` | double / null | Trung vị |
-| `std_value` | `std_value` | double / null | Độ lệch chuẩn |
-| `min_value` | `min_value` | double / null | Nhỏ nhất |
-| `max_value` | `max_value` | double / null | Lớn nhất |
-| `pixel_count` | `pixel_count` | integer | Số pixel thực vật hợp lệ trong ô |
-
-#### D. Bảng `alerts` ← `alerts/alerts.geojson`
-Mỗi `Feature` trong `alerts/alerts.geojson` tuân thủ cấu trúc chuẩn:
-```json
-{
-  "type": "Feature",
-  "geometry": {
-    "type": "Polygon",
-    "coordinates": [[[108.0001, 13.7001], [108.0002, 13.7001], [108.0002, 13.7002], [108.0001, 13.7002], [108.0001, 13.7001]]]
-  },
-  "properties": {
-    "alert_code": "ALT-A1B2C3D4E5F60708",
-    "survey_id": "survey_2026-11-02_plot-A_001",
-    "plot_id": "plot-A",
-    "unit_id": "plot-A:684000:1198000",
-    "unit_code": "plot-A:684000:1198000",
-    "unit_ids": ["plot-A:684000:1198000"],
-    "index_name": "NDVI",
-    "observed_value": 0.2512,
-    "reference_value": 0.35,
-    "anomaly_type": "absolute",
-    "severity": "high",
-    "priority_score": 85.4,
-    "priority_rank": 1,
-    "status": "PENDING",
-    "reason": "Vegetation mean NDVI 0.2512 is below the experimental threshold 0.3500; field inspection required."
-  }
-}
-```
-
-| Trường trong `alerts.geojson` | Cột bảng `alerts` | Giá trị hợp lệ |
+| File từ Nhóm B | Bảng DB Nhóm C | Các trường chính cần đọc |
 | :--- | :--- | :--- |
-| `properties.alert_code` | `alert_code` | Chuỗi duy nhất `ALT-...` |
-| `properties.anomaly_type` | `anomaly_type` | `absolute` / `spatial` / `temporal` |
-| `properties.index_name` | `index_name` | `NDVI` / `GNDVI` / `SAVI` |
-| `properties.observed_value` | `observed_value` | Số thực |
-| `properties.reference_value` | `reference_value` | Số thực hoặc `null` |
-| `properties.severity` | `severity` | `low` / `medium` / `high` |
-| `properties.priority_score` | `priority_score` | `0.0` – `100.0` |
-| `properties.status` | `status` | Mặc định `"PENDING"` |
-| `properties.reason` | `reason` | Chuỗi mô tả lý do sàng lọc |
-| `geometry` | `geometry` | `Polygon` hoặc `MultiPolygon` WGS84 (không được rỗng) |
+| `manifest.json` (`platform_survey`) & `summary.json` | `surveys` | `survey_code`, `processing_status` (`"COMPLETED"`), đường dẫn lưu trên server của `orthomosaic.tif`, `ndvi.tif`, `summary.json`. |
+| `maps/grid.geojson` | `analysis_units` | `properties.unit_code` (unique theo `plot_id`), `geometry` (`POLYGON, 4326`), `properties.center_point` (`POINT, 4326`), `properties.area_m2`. |
+| `maps/statistics.json` (`records[]`) | `index_values` | `survey_id`, `unit_code`, `index_name` (`"NDVI"`), `mean_value`, `median_value`, `std_value`, `min_value`, `max_value`, `pixel_count`. |
+| `alerts/alerts.geojson` (`features[]`) | `alerts` | `alert_code`, `survey_id`, `unit_code`, `anomaly_type` (`absolute`/`spatial`/`temporal`), `index_name`, `observed_value`, `reference_value`, `severity` (`low`/`medium`/`high`), `priority_score`, `status` (`"PENDING"`), `reason`, `geometry` (`POLYGON/MULTIPOLYGON, 4326`). |
 
 ---
 
-## 4. Quy trình bàn giao từng bước
+## 3. Hướng dẫn Nhóm C sử dụng dữ liệu bàn giao
 
-### Bước 1: Nhóm B tạo gói kết quả đầu ra
-- **Tạo bộ dữ liệu mẫu để Nhóm C tích hợp sớm (chưa cần ảnh thật)**:
-  - Trên Linux/WSL:
-    ```bash
-    processing/.venv/bin/agriscan demo --output processing/output/demo
-    ```
-  - Hoặc chạy trên bộ dữ liệu khảo sát thật:
-    ```bash
-    processing/.venv/bin/agriscan process --input assets/survey_2026-11-02 --output processing/output/survey_2026-11-02_plot-A_001 --experimental
-    ```
-- **Kiểm tra trước khi gửi**:
-  1. Đảm bảo `summary.json` có `"status": "completed"`.
-  2. Đảm bảo tất cả đường dẫn trong `manifest.json` đều là đường dẫn tương đối và tệp tồn tại thực tế.
-  3. Mở nhanh `maps/ndvi.tif`, `maps/grid.geojson` và `alerts/alerts.geojson` trong **QGIS** để xác nhận đúng vị trí địa lý và không có geometry rỗng/lỗi.
-
-### Bước 2: Chuyển giao cho Nhóm C
-Có 2 hình thức theo tiến độ triển khai:
-
-#### Cách 1: Gửi gói nén (Giai đoạn phát triển & test ban đầu)
-- Nén toàn bộ thư mục `processing/output/<ten-khao-sat>/` thành tệp `<survey_id>_processed.zip` và tải lên kho lưu trữ dùng chung của nhóm (Google Drive / ổ đĩa chung).
-- Gửi kèm thông tin tóm tắt cho Nhóm C: `survey_id`, `plot_id`, chế độ xử lý (`demo` / `experimental` / `calibrated`), số ô lưới, số cảnh báo và các lưu ý (`warnings` trong `summary.json`).
-
-#### Cách 2: Upload trực tiếp qua REST API Backend (Giai đoạn tích hợp hệ thống)
-Khi Nhóm C hoàn thiện endpoint tiếp nhận kết quả:
-```http
-POST /api/surveys/{id}/processing-results
-Content-Type: multipart/form-data
+### 3.1. Cách tạo ngay 1 bộ dữ liệu mẫu để phát triển Backend & Frontend
+Nếu chưa nhận gói ảnh thật, Nhóm C có thể tự sinh bộ kết quả mẫu hoàn chỉnh trong 3 giây:
+```powershell
+cd processing
+.\.venv\Scripts\Activate.ps1
+python -m agriscan.cli demo --output output/demo-for-group-c
 ```
-Gửi các part tệp tương ứng từ thư mục đầu ra của Nhóm B:
+Toàn bộ file mẫu hợp lệ sẽ nằm trong `processing/output/demo-for-group-c/`. *(Khi hiển thị dữ liệu demo này trên Web, cần gắn nhãn `DEMO/MOCK`).*
 
-| Tên field (`form-data`) | Tệp nguồn từ Nhóm B | Bắt buộc |
-| :--- | :--- | :---: |
-| `orthomosaic` | `maps/orthomosaic.tif` | Có |
-| `ndvi` | `maps/ndvi.tif` | Có |
-| `vegetationMask` | `maps/vegetation_mask.tif` | Nên có |
-| `grid` | `maps/grid.geojson` | Có (nếu tạo unit tự động) |
-| `statistics` | `maps/statistics.json` (hoặc `statistics.csv`) | Có |
-| `alerts` | `alerts/alerts.geojson` | Có |
-| `processingReport` | `summary.json` | Có |
+### 3.2. Hướng dẫn tích hợp vào Backend (Spring Boot + PostGIS)
+1. **Xây dựng endpoint tiếp nhận kết quả**:
+   ```http
+   POST /api/surveys/{id}/processing-results
+   Content-Type: multipart/form-data
+   ```
+   Các part nhận vào: `orthomosaic` (`orthomosaic.tif`), `ndvi` (`ndvi.tif`), `vegetationMask` (`vegetation_mask.tif`), `grid` (`grid.geojson`), `statistics` (`statistics.json`), `alerts` (`alerts.geojson`), `processingReport` (`summary.json`).
+2. **Lưu trữ file phía server (bảo mật)**:
+   - Tuyệt đối không nhận đường dẫn ổ đĩa máy client. Backend tự tạo đường dẫn lưu các file GeoTIFF lớn trong `AgriScan-Storage/plots/<plot_id>/surveys/<survey_id>/` và chỉ lưu đường dẫn tương đối vào bảng `surveys`.
+3. **Import dữ liệu vào PostGIS theo thứ tự**:
+   - **Bước 1**: Parse `maps/grid.geojson` → upsert vào bảng `analysis_units` (theo khóa duy nhất `(plot_id, unit_code)`).
+   - **Bước 2**: Parse `maps/statistics.json` → lưu mảng `records` vào bảng `index_values` (chú ý các ô toàn đất trống có thể có `mean_value = null`, cần cho phép nullable).
+   - **Bước 3**: Parse `alerts/alerts.geojson` → lưu từng `Feature` vào bảng `alerts` với `status = "PENDING"` và lưu `geometry` bằng `GeoJsonMapper` (SRID `4326`).
+   - **Bước 4**: Cập nhật `surveys.processing_status = "COMPLETED"`.
 
-Backend Nhóm C sau khi nhận request sẽ:
-1. Xác thực `survey` tồn tại và chống nhập trùng.
-2. Lưu các tệp raster lớn vào `AgriScan-Storage/plots/<plot_id>/surveys/<survey_id>/`.
-3. Parse `grid.geojson`, `statistics.json`, `alerts.geojson` để lưu vào PostgreSQL/PostGIS (`analysis_units`, `index_values`, `alerts`).
-4. Cập nhật trạng thái survey thành `COMPLETED` và trả về import report.
+### 3.3. Hướng dẫn hiển thị trên Frontend (ReactJS + Leaflet / MapLibre)
+1. **Lớp bản đồ Raster (`orthomosaic.tif`, `ndvi.tif`, `vegetation_mask.tif`)**:
+   - Không tải trực tiếp toàn bộ file GeoTIFF nặng lên trình duyệt. Dùng raster tile service hoặc chuyển sang ảnh phủ/tile phục vụ qua URL tĩnh từ Backend; dùng `maps/ndvi_preview.png` để xem nhanh.
+2. **Lớp bản đồ Vector (`alerts.geojson` & `grid.geojson`)**:
+   - Vẽ trực tiếp các Polygon từ API trả về (đã ở chuẩn `EPSG:4326`).
+   - Tô màu cảnh báo theo `severity`: `high` (đỏ), `medium` (cam/vàng), `low` (xanh dương nhạt).
+3. **Bảng cảnh báo & Luồng kiểm tra thực địa (`FieldCheck`)**:
+   - Sắp xếp mặc định theo `priority_score` giảm dần (`priority_rank` tăng dần).
+   - Bấm vào 1 dòng cảnh báo → bản đồ `fitBounds` nhảy tới đúng Polygon của cảnh báo đó và hiện `reason`, `observed_value`, `reference_value`.
+   - **Lưu ý hiển thị**: Hiển thị đúng thông điệp **sàng lọc vùng cần kiểm tra**, không ghi là chẩn đoán bệnh; mở form `FieldCheck` để chuyên gia ghi nhận kết luận thực địa (`NORMAL`, `WATER_STRESS`, `NUTRIENT_STRESS`, `PEST_OR_DISEASE_SUSPECTED`, `OTHER`).
 
 ---
 
-## 5. Checklist nghiệm thu bàn giao B → C
+## 4. Checklist nghiệm thu bàn giao B → C
 
-Đánh dấu đầy đủ các mục dưới đây trước khi chốt bàn giao một đợt khảo sát:
-
-- [ ] `manifest.json` và `summary.json` hợp lệ, trạng thái `completed`.
-- [ ] `maps/orthomosaic.tif` và `maps/ndvi.tif` mở được bình thường, có đầy đủ CRS (UTM), `transform`, `NoData = -9999.0` và kiểu `float32`.
-- [ ] `maps/grid.geojson` và `alerts/alerts.geojson` đúng chuẩn GeoJSON WGS84 (`EPSG:4326`), không có `geometry` rỗng hoặc `NaN`/`Infinity`.
-- [ ] Số lượng ô lưới trong `maps/statistics.json` khớp với số Feature trong `maps/grid.geojson`.
-- [ ] Các trường bắt buộc trong `alerts/alerts.geojson` (`alert_code`, `survey_id`, `unit_code`, `index_name`, `observed_value`, `reference_value`, `anomaly_type`, `severity`, `priority_score`, `status`, `reason`) khớp 100% với DTO/Entity của Backend Nhóm C.
-- [ ] Backend Nhóm C import thành công không lỗi và đếm đúng số `analysis_units`, `index_values`, `alerts` trong Database.
-- [ ] Frontend Nhóm C hiển thị đúng lớp bản đồ, danh sách cảnh báo theo thứ tự `priority_score` và bấm vào cảnh báo focus đúng vị trí Polygon trên bản đồ (đối chiếu khớp với QGIS).
-- [ ] Không có tệp `.RAW`, `.tif`, hay thư mục `output/` nào bị commit nhầm lên Git.
+- [ ] `summary.json` có `"status": "completed"` và toàn bộ đường dẫn trong `manifest.json` tồn tại thực tế.
+- [ ] `maps/orthomosaic.tif` và `maps/ndvi.tif` đọc được bình thường, đủ CRS (UTM), `transform`, `float32`, `NoData = -9999.0`.
+- [ ] `maps/grid.geojson` và `alerts/alerts.geojson` hợp lệ chuẩn `EPSG:4326`, không có `geometry` rỗng hoặc `NaN`.
+- [ ] Backend Nhóm C import thành công không lỗi và khớp 100% số lượng `analysis_units`, `index_values`, `alerts`.
+- [ ] Mở đối chiếu vị trí `ndvi.tif` và `alerts.geojson` giữa **QGIS** và **Web bản đồ Nhóm C** khớp đúng tọa độ.

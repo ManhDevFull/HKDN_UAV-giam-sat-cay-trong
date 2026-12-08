@@ -149,7 +149,7 @@ def _clear_failure(target: Path) -> None:
 def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path | None = None,
                  *, output_dir: str | Path | None = None, experimental: bool = False,
                  boundary_path: str | Path | None = None) -> dict:
-    """Run a complete Group A folder, keeping previous output until all gates pass."""
+    """Chạy toàn bộ pipeline Nhóm B: kiểm tra đầu vào → tiền xử lý RAW → NDVI/mask/ô lưới → cảnh báo A/B → xuất manifest."""
     config = load_workflow_config(Path(config_path) if config_path else None)
     source = Path(survey_dir or 'assets').resolve()
     target = Path(output_dir).absolute() if output_dir else default_output(source)

@@ -21,21 +21,11 @@ def decode_mapir_raw12(
     width: int = MAPIR_DEFAULT_WIDTH,
     height: int = MAPIR_DEFAULT_HEIGHT,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Decode a headerless MAPIR Survey3 12-bit little-endian packed RAW file.
+    """Giải mã file .RAW 12-bit packed (không header) của camera MAPIR Survey3W về mảng (3000x4000) uint16.
 
-    Every 3 bytes (b0, b1, b2) encode two consecutive 12-bit pixels (p0, p1):
+    Mỗi cụm 3 byte (b0, b1, b2) giải nén thành 2 pixel 12-bit liên tiếp (0..4095):
         p0 = b0 | ((b1 & 0x0F) << 8)
         p1 = (b1 >> 4) | (b2 << 4)
-
-    Args:
-        file_path: Path to the .RAW file.
-        width: Sensor image width in pixels (default: 4000).
-        height: Sensor image height in pixels (default: 3000).
-
-    Returns:
-        Tuple of:
-            - 2D numpy.ndarray of shape (height, width) and dtype uint16 (values in 0..4095)
-            - Metadata dictionary describing the decoder, dimensions, and pixel range
     """
     path = Path(file_path)
     if not path.exists():

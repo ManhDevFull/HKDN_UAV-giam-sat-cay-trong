@@ -67,6 +67,7 @@ def _capture_day(path: Path, capture: dict) -> str | None:
 
 
 def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: dict) -> dict:
+    """Tiền xử lý hàng loạt ảnh RAW: ghép cặp JPG lấy EXIF/GPS, khử tối góc theo lens profile, chuẩn hóa phơi sáng và xuất TIFF 3 băng R/G/NIR."""
     camera = metadata['camera']
     if camera.get('filter') != 'RGN' or camera.get('model') not in ('MAPIR Survey3W', 'Survey3W', 'Survey3W_RGN'):
         raise ValueError('This pipeline requires verified MAPIR Survey3W RGN data; do not mix RGN/OCN/RGB')

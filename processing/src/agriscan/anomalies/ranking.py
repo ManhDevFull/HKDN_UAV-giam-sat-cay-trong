@@ -14,7 +14,12 @@ from rasterio.warp import transform_geom
 from shapely.geometry import shape
 
 from agriscan.anomalies.absolute import (
-    absolute_threshold, anomaly_config, detect_absolute, eligible_units, finite_number, setting,
+    absolute_threshold,
+    anomaly_config,
+    detect_absolute,
+    eligible_units,
+    finite_number,
+    setting,
 )
 from agriscan.anomalies.clustering import merge_adjacent_candidates, polygon_geometry
 from agriscan.anomalies.spatial import spatial_analysis
@@ -89,11 +94,7 @@ def generate_alerts(
     records: Sequence[Mapping[str, Any]], *, survey_id: str, plot_id: str,
     config: Mapping[str, Any] | None, output_dir: str | Path, crs: Any,
 ) -> dict[str, Any]:
-    """Create one reproducible alert set for one plot in one survey.
-
-    Both methods screen vegetation NDVI within this input only. No temporal
-    comparison, absolute reflectance accuracy, or disease diagnosis is implied.
-    """
+    """Tổng hợp cảnh báo A/B, gom cụm, xếp hạng ưu tiên (0-100) và xuất alerts.geojson (WGS84), alerts.csv cho Nhóm C."""
     if not str(survey_id).strip() or not str(plot_id).strip():
         raise ValueError("survey_id and plot_id are required")
     options = anomaly_config(config)

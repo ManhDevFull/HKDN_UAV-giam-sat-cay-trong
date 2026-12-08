@@ -71,11 +71,7 @@ def _aggregate(component: list[dict[str, Any]]) -> dict[str, Any]:
 def merge_adjacent_candidates(
     candidates: Sequence[Mapping[str, Any]], *, enabled: bool = True,
 ) -> list[dict[str, Any]]:
-    """Merge only the same method; diagonal contacts are separate alerts.
-
-    Geometry is expected to be in one common CRS. Four-neighbor grid locations
-    establish adjacency; actual shared polygon edges must also be present.
-    """
+    """Gom cụm các ô cảnh báo liền cạnh (4 hướng, cùng phương pháp) thành một vùng Polygon duy nhất và giữ lại danh sách unit_ids."""
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in candidates:
         record = dict(item)

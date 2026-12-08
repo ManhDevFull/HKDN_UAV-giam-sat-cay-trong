@@ -1,101 +1,101 @@
-# Nhóm B — RAW → bản đồ → cảnh báo
+# AgriScan — Nhóm B (Xử lý ảnh đa phổ & Phân tích bất thường)
 
-Lệnh dưới chạy **tại thư mục gốc repo**, Linux, Python 3.10+, Docker hoạt động (`docker info`). Khuyến nghị RAM 16 GB, đĩa trống tùy số ảnh.
+## 1. Giới thiệu ngắn gọn phần Nhóm B
 
-## Chạy test nhanh (tạm tắt ghép ảnh ODM)
+- **Vai trò**: Tiếp nhận dữ liệu khảo sát từ Nhóm A (`RAW + JPG + metadata.json`), thực hiện hiệu chỉnh ảnh, ghép ảnh trực giao (Orthomosaic), tính chỉ số thực vật, sàng lọc vùng bất thường và xuất dữ liệu bàn giao cho Nhóm C.
+- **Thiết bị hỗ trợ**: Camera đa phổ **MAPIR Survey3W bản RGN** (`Red 660nm`, `Green 550nm`, `NIR 850nm`, định dạng RAW 12-bit packed `4000×3000`). Không tính NDRE (vì bản RGN không có kênh Red-Edge).
+- **Nguyên tắc kỹ thuật**:
+  - **Sàng lọc, không chẩn đoán**: Khoanh vùng cây/ô bất thường theo thống kê không giám sát (Ngưỡng tuyệt đối A, Z-score không gian B, Thời gian C) để chuyên gia đi kiểm tra thực địa.
+  - **Dữ liệu gốc bất biến**: Không bao giờ sửa file trong `assets/` hoặc `raw/`; mọi sản phẩm ghi vào thư mục `output/` mới.
+  - **Cấu hình hóa toàn bộ ngưỡng**: Mọi tham số đều đặt trong `configs/workflow.yaml` (không hard-code).
 
-> **Lưu ý nhánh hiện tại**: bước ghép ảnh ODM (Docker) đang được **tạm thời comment** để test thẳng pipeline hiệu chuẩn → NDVI → tách đất/bóng → chia ô lưới → cảnh báo A/B trên ảnh RAW. Không cần chạy Docker ở bước này.
-
-### 1. Chuẩn bị ảnh đầu vào (`assets/`)
-1. Tạo thư mục `assets/raw/` tại **thư mục gốc repo** (nếu đã có ảnh test cũ thì xóa sạch `assets/raw/*` trước).
-2. Tải bộ ảnh MAPIR Survey3W RGN (gồm các cặp `.RAW` + `.JPG` cùng tên/cùng lần chụp) và chép toàn bộ vào `assets/raw/`.
-3. Tạo/kiểm tra file `assets/metadata.json` tại `assets/metadata.json` (cập nhật `survey_id`, `plot_id`, `datetime_start`, `datetime_end`, `image_count` bằng số lượng file `.RAW` trong `assets/raw/`, giữ nguyên `camera.model: "MAPIR Survey3W"`, `camera.filter: "RGN"`).
-
-### 2. Cài môi trường & chạy 1 lệnh
-Chạy tại **thư mục gốc repo** (Linux):
-
-```bash
-python -m venv processing/.venv
-processing/.venv/bin/python -m pip install -e ./processing
-
-# Kiểm tra đầu vào hợp lệ
-processing/.venv/bin/agriscan validate assets
-
-# Chạy toàn bộ pipeline từ thư mục ảnh thô ra bản đồ & cảnh báo
-processing/.venv/bin/agriscan process --input assets --experimental
+### Cấu trúc mã nguồn chính (`processing/`)
+```text
+processing/
+├── configs/
+│   ├── workflow.yaml          # Cấu hình toàn bộ ngưỡng & tham số pipeline
+│   └── camera.yaml            # Cấu hình cảm biến MAPIR Survey3W RGN
+├── src/
+│   ├── agriscan/
+│   │   ├── cli.py             # Giao diện dòng lệnh (agriscan)
+│   │   ├── io/                # Đọc metadata, kiểm tra đầu vào, đọc RAW & GeoTIFF
+│   │   ├── calibration/       # Giải mã RAW 12-bit, tách band R/G/NIR, tiền xử lý bức xạ
+│   │   ├── mosaicking/        # Chạy OpenDroneMap (Docker) & kiểm định chất lượng ghép
+│   │   ├── indices/           # Tính NDVI, tách nền (thực vật/đất/bóng), chia ô lưới & thống kê
+│   │   ├── anomalies/         # Phát hiện bất thường A/B, gom cụm & xếp hạng ưu tiên 0–100
+│   │   └── pipeline/          # Điều phối pipeline, transaction ghi kết quả, dữ liệu demo
+│   └── processing/            # Thư viện lõi ghép cặp JPG/EXIF, lens profile & bức xạ Survey3W
+└── tests/                     # Bộ kiểm thử tự động pytest (theo yêu cầu Tuần 14 tài liệu 04)
 ```
-
-Chạy thử trên dữ liệu mẫu (có sẵn vùng cây yếu để xem cảnh báo A/B):
-```bash
-processing/.venv/bin/agriscan demo
-```
-
-### 3. Xem kết quả đầu ra
-- Kết quả ảnh thật nằm trong `processing/output/assets/` (hoặc `processing/output/demo/` nếu chạy `demo`):
-  - `manifest.json`, `summary.json`: tổng hợp kết quả, thống kê pixel/lưới và thông tin `platform_survey` cho backend.
-  - `maps/ndvi_preview.png`: ảnh xem nhanh bản đồ NDVI.
-  - `maps/ndvi.tif`, `maps/*_mask.tif`, `maps/grid_id.tif`: raster NDVI, mặt nạ thực vật/bóng/đất trống và ô lưới.
-  - `maps/grid.geojson`, `maps/statistics.csv`, `maps/statistics.json`: thống kê từng ô lưới (đã kèm `unit_code`, `center_point`, `index_name`, `mean_value`, `pixel_count` khớp schema backend).
-  - `alerts/alerts.geojson`, `alerts/alerts.csv`: danh sách cảnh báo Phương pháp A/B đã xếp hạng ưu tiên.
 
 ---
 
-## Cài một lần (khi bật lại ghép ảnh ODM)
+## 2. Cài đặt môi trường
 
-```bash
-python -m venv processing/.venv
-processing/.venv/bin/python -m pip install -e ./processing
-docker pull opendronemap/odm:3.5.6
+Yêu cầu: **Python 3.10+** (Windows PowerShell hoặc Linux/WSL).
+
+```powershell
+cd processing
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1        # Linux/WSL: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python check_environment.py         # Kiểm tra nhanh các thư viện GIS & xử lý ảnh
 ```
 
-## Chạy ảnh nhóm A
+*(Nếu chạy ghép ảnh OpenDroneMap thực tế trên Docker, cài thêm Docker và kéo image `docker pull opendronemap/odm:3.5.6`).*
 
-Đặt `metadata.json` trong `assets/`, ảnh MAPIR Survey3W **RGN** trong `assets/raw/`. Giữ RAW + JPG đi kèm có GPS/EXIF; không đổi tên làm mất cặp ảnh. Cần ít nhất 3 vị trí có ảnh cùng cảnh, đủ chồng lấn. JPG chỉ cung cấp metadata, không tính NDVI từ JPG.
+---
 
-```bash
-processing/.venv/bin/agriscan process --input assets --experimental
+## 3. Hướng dẫn chạy Test
+
+Mở PowerShell tại thư mục `processing/` và **bắt buộc kích hoạt `.venv` trước** (sau khi chạy, đầu dòng Terminal phải hiện `(.venv)`):
+
+```powershell
+
+cd processing
+
+.\.venv\Scripts\Activate.ps1        # Linux/WSL: source .venv/bin/activate
 ```
 
-Tùy chọn: `--output processing/output/khao-sat`, `--boundary assets/plot.geojson` (Polygon WGS84), `--config processing/configs/workflow.yaml`.
+*(Nếu chưa từng cài package vào `.venv`, chạy thêm 1 lần: `python -m pip install -e ".[dev]"`).*
 
-Sửa `processing/configs/workflow.yaml`: `grid.cell_size_m` (mặc định 1 m), `anomaly.absolute_threshold` (A, NDVI <0.35), `anomaly.spatial_z_threshold` (B, z-score <-1.5 trong cùng plot), trọng số `anomaly.ranking`. Truyền `--config` để dùng file đã sửa; không truyền dùng cấu hình mặc định đóng gói.
-
-`--experimental`: chưa có tấm chuẩn, chỉ sàng lọc NDVI tương đối; ngưỡng cần kiểm chứng thực địa. Chưa xác minh sai số phản xạ <5%, không so sánh khác buổi, không kết luận bệnh cây.
-
-## Lấy kết quả cho nhóm C
-
-Trong `processing/output/assets/` (hoặc `--output`):
-
-- `manifest.json`: đường dẫn tương đối tới toàn bộ sản phẩm.
-- `maps/orthomosaic.tif`, `ndvi.tif`, các mask đất/bóng/thực vật và raster ID ô.
-- `maps/grid.geojson`, bảng thống kê ô CSV/JSON; `maps/ndvi_preview.png` xem nhanh.
-- `alerts/alerts.geojson`, `alerts.csv`: A/B, mức cảnh báo và điểm ưu tiên 0–100.
-- `summary.json`, `preprocessing.json`, `workflow.yaml`, `logs/`: chất lượng, ảnh bị loại và cấu hình thực chạy.
-
-GeoJSON WGS84; raster CRS chiếu theo mét. Nhóm C ánh xạ mã survey/plot/unit sang UUID backend trước khi nhập; pipeline xuất file, chưa tự gọi API.
-
-Chạy lại cùng đầu vào ghi đè **một bộ** kết quả khi thành công; lỗi giữ kết quả trước. Thư mục chứa file tự thêm sẽ không bị ghi đè. Dữ liệu/output bị ignore, cấu hình và code được commit.
-
-## Chạy thử / kiểm tra lỗi
-
-```bash
-processing/.venv/bin/agriscan demo
-processing/.venv/bin/agriscan validate assets
+### 3.1. Chạy Demo toàn trình trên dữ liệu mẫu (khuyến nghị chạy trước)
+Tạo bản đồ mẫu có sẵn vùng cây khỏe, cây yếu, đất trống và bóng râm $\rightarrow$ tính NDVI, tách nền, chia ô lưới và sinh cảnh báo A/B (không cần ảnh thật hay Docker):
+```powershell
+python -m agriscan.cli demo --output output/demo-test
 ```
+- **Kết quả kiểm tra**: Xuất đầy đủ `manifest.json`, `summary.json`, `maps/ndvi_preview.png`, `maps/ndvi.tif`, `maps/*_mask.tif`, `maps/grid.geojson`, `maps/statistics.csv`, `alerts/alerts.geojson`, `alerts/alerts.csv` trong `processing/output/demo-test/`.
 
-Demo dùng dữ liệu giả, xuất `processing/output/demo/`, không chạy ODM. Nếu ảnh thật lỗi, xem `processing/output/assets.failure.json`: thiếu GPS cần JPG đi kèm; ảnh thiếu overlap/tách khối cần bộ ảnh cùng cảnh; thiếu RAM giảm `mosaicking.max_concurrency`/`pc_quality`. Không xuất cảnh báo khi bản ghép không đạt ≥90% ảnh đã chuẩn bị. Không có biên plot thì chưa kiểm chứng vùng hổng ngoài footprint.
-
-Có orthomosaic tuyến tính R/G/NIR float32 hợp lệ, tag `units=relative_signal`, `band_order=red,green,nir`:
-
-```bash
-processing/.venv/bin/agriscan analyze duong-dan/orthomosaic.tif --survey-id survey-001 --plot-id plot-A --experimental
+### 3.2. Kiểm tra dữ liệu đầu vào từ Nhóm A (`validate`)
+```powershell
+python -m agriscan.cli validate ..\assets\survey_2026-11-02
 ```
+- **Kết quả kiểm tra**: Trả JSON xác nhận schema `metadata.json`, đếm số file `.RAW`/`.JPG`, quét EXIF/GPS và cảnh báo nếu thiếu ảnh tấm chuẩn hoặc file hỏng.
 
-Kiểm tra code (không cần Docker):
-
-```bash
-processing/.venv/bin/python -m pip install -e './processing[dev]'
-processing/.venv/bin/python -m pytest processing/tests -q
+### 3.3. Giải mã file `.RAW` 12-bit MAPIR Survey3W (`read-raw`)
+```powershell
+python -m agriscan.cli read-raw ..\assets\survey_2026-11-02\raw\2026_1102_041147_001.RAW --metadata ..\assets\survey_2026-11-02\metadata.json
 ```
+- **Kết quả kiểm tra**: Giải nén mảng `4000×3000` (`uint16`), in `min/max/mean/std`, số pixel bão hòa và thông tin filter `RGN (660/550/850nm)`.
 
-ODM ghim [3.5.6](https://github.com/OpenDroneMap/ODM/releases/tag/v3.5.6); quy ước GPS: [geo.txt](https://docs.opendronemap.org/geo/).
+### 3.4. Tách 3 kênh phổ `red.tif`, `green.tif`, `nir.tif` (`extract-bands`)
+```powershell
+python -m agriscan.cli extract-bands ..\assets\survey_2026-11-02\raw\2026_1102_041147_001.RAW --metadata ..\assets\survey_2026-11-02\metadata.json --output data/intermediate/test-bands
+```
+- Thêm cờ `--full-res` nếu muốn nội suy từ độ phân giải mặt phẳng Bayer gốc (`1500×2000`) lên `3000×4000`.
+
+### 3.5. Chạy Pipeline 1 lệnh trên bộ ảnh thật (`process`)
+```powershell
+python -m agriscan.cli process --input ..\assets\survey_2026-11-02 --output output/survey-real-test --experimental
+```
+- Cờ `--experimental` bắt buộc khi chưa có ảnh tấm chuẩn hiệu chỉnh phản xạ tuyệt đối (chỉ sàng lọc NDVI tương đối trong cùng đợt khảo sát).
+- Nếu đã có sẵn `orthomosaic.tif` 3 băng `float32` (`units=relative_signal`, `band_order=red,green,nir`):
+  ```powershell
+  python -m agriscan.cli analyze duong-dan/orthomosaic.tif --survey-id survey-001 --plot-id plot-A --experimental
+  ```
+
+### 3.6. Chạy bộ kiểm thử tự động (`pytest`)
+```powershell
+pytest tests/test_odm.py tests/test_workflow_config.py tests/test_indices.py tests/test_anomalies.py tests/test_radiometry.py -v
+```
+*(Trên Linux/WSL có thể chạy toàn bộ 100% thư mục: `pytest tests -q`).*

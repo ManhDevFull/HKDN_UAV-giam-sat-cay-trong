@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from agriscan.calibration.band_extractor import extract_bands_from_raw
 from agriscan.io.image_validator import validate_survey_folder
@@ -16,6 +16,7 @@ from agriscan.pipeline.steps import load_config
 
 
 def main() -> None:
+    """Điểm vào dòng lệnh (CLI) chính của Nhóm B: process/run, analyze, demo, validate, read-raw, extract-bands."""
     parser = argparse.ArgumentParser(description='AgriScan: RAW → ODM → NDVI/grid → alerts A/B')
     commands = parser.add_subparsers(dest='command', required=True)
     process = commands.add_parser('process', aliases=['run'], help='Run the complete RAW survey pipeline')
