@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AgriMapContainer from '../../components/map/AgriMapContainer';
 import VectorFeatureLayer from '../../components/map/VectorFeatureLayer';
 import OrthomosaicLayer, { resolveOrthomosaicSource } from '../../components/map/OrthomosaicLayer';
@@ -7,10 +8,14 @@ import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
 
 export default function MapPage() {
+  const [searchParams] = useSearchParams();
+  const initialPlotId = searchParams.get('plotId') || '';
+  const initialSurveyId = searchParams.get('surveyId') || '';
+
   const [plots, setPlots] = useState([]);
-  const [selectedPlotId, setSelectedPlotId] = useState('');
+  const [selectedPlotId, setSelectedPlotId] = useState(initialPlotId);
   const [surveys, setSurveys] = useState([]);
-  const [selectedSurveyId, setSelectedSurveyId] = useState('');
+  const [selectedSurveyId, setSelectedSurveyId] = useState(initialSurveyId);
   const [surveyResults, setSurveyResults] = useState(null);
   const [isDemo, setIsDemo] = useState(false);
 
@@ -26,10 +31,11 @@ export default function MapPage() {
       setPlots(res.items);
       setIsDemo(res.isDemo);
       if (res.items.length > 0) {
-        setSelectedPlotId(res.items[0].id);
+        const hasRequested = initialPlotId && res.items.some((p) => p.id === initialPlotId);
+        setSelectedPlotId(hasRequested ? initialPlotId : res.items[0].id);
       }
     });
-  }, []);
+  }, [initialPlotId]);
 
   useEffect(() => {
     if (!selectedPlotId) {
@@ -39,9 +45,11 @@ export default function MapPage() {
     }
     surveyService.listByPlot(selectedPlotId).then((res) => {
       setSurveys(res.items);
-      setSelectedSurveyId(res.items[0]?.id || '');
+      const hasRequestedSurvey =
+        initialSurveyId && res.items.some((s) => s.id === initialSurveyId);
+      setSelectedSurveyId(hasRequestedSurvey ? initialSurveyId : res.items[0]?.id || '');
     });
-  }, [selectedPlotId]);
+  }, [selectedPlotId, initialSurveyId]);
 
   useEffect(() => {
     if (!selectedSurveyId || selectedSurveyId.startsWith('demo-')) {
