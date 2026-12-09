@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.Polygon;
@@ -100,6 +101,7 @@ public class ProcessingResultService {
 
     private record ParsedAlert(
             String alertCode,
+            String sourceSurveyId,
             String unitCode,
             String anomalyType,
             String indexName,
@@ -233,9 +235,7 @@ public class ProcessingResultService {
             if (!seenAlertCodes.add(parsedAlert.alertCode())) {
                 throw new BadRequestException("Duplicate alert_code in alerts.geojson: " + parsedAlert.alertCode());
             }
-            if (alertRepository.existsByAlertCode(parsedAlert.alertCode())) {
-                throw new ConflictException("Alert code already exists in database: " + parsedAlert.alertCode());
-            }
+            String effectiveAlertCode = resolveEffectiveAlertCode(parsedAlert, survey, warnings);
 
             AnalysisUnit unit = unitCache.get(parsedAlert.unitCode());
             if (unit == null) {
@@ -247,7 +247,7 @@ public class ProcessingResultService {
             alertEntities.add(Alert.builder()
                     .survey(survey)
                     .unit(unit)
-                    .alertCode(parsedAlert.alertCode())
+                    .alertCode(effectiveAlertCode)
                     .anomalyType(parsedAlert.anomalyType())
                     .indexName(parsedAlert.indexName())
                     .observedValue(parsedAlert.observedValue())
@@ -327,6 +327,8 @@ public class ProcessingResultService {
 
         // Only expose browser-renderable image/tile URLs as orthomosaicUrl for Leaflet ImageOverlay/TileLayer
         String browserRenderableOrthoUrl = resolveBrowserRenderableOrthoUrl(plotId, surveyId, survey.getOrthomosaicPath());
+        Boolean syntheticDemo = isSyntheticDemoReport(reportNode);
+        List<List<Double>> orthomosaicBounds = computeOrthomosaicBounds(plotId, surveyId, indexValues);
 
         List<IndexValueSummaryResponse> summaries = indexValues.stream()
                 .map(iv -> new IndexValueSummaryResponse(
@@ -348,6 +350,8 @@ public class ProcessingResultService {
                 survey.getPlot().getName(),
                 survey.getSurveyCode(),
                 survey.getProcessingStatus(),
+                syntheticDemo,
+                orthomosaicBounds,
                 browserRenderableOrthoUrl,
                 ndviPreviewUrl,
                 orthomosaicDownloadUrl,
@@ -461,6 +465,75 @@ public class ProcessingResultService {
             }
         }
         return null;
+    }
+
+    private String resolveEffectiveAlertCode(ParsedAlert parsedAlert, Survey survey, List<String> warnings) {
+        String code = parsedAlert.alertCode();
+        if (!alertRepository.existsByAlertCode(code)) {
+            return code;
+        }
+        String srcSurveyId = parsedAlert.sourceSurveyId();
+        boolean isReusedForeignPackage = srcSurveyId != null && !srcSurveyId.equals(survey.getSurveyCode());
+        if (isReusedForeignPackage && survey.getId() != null) {
+            String suffix = "-" + survey.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+            int maxBaseLen = 100 - suffix.length();
+            String scoped = (code.length() > maxBaseLen ? code.substring(0, maxBaseLen) : code) + suffix;
+            if (!alertRepository.existsByAlertCode(scoped)) {
+                warnings.add("Scoped reused alert_code '" + code + "' to '" + scoped
+                        + "' because package survey_id '" + srcSurveyId + "' was already imported elsewhere");
+                return scoped;
+            }
+        }
+        throw new ConflictException("Alert code already exists in database: " + code);
+    }
+
+    private Boolean isSyntheticDemoReport(JsonNode reportNode) {
+        if (reportNode == null || !reportNode.isObject()) {
+            return false;
+        }
+        if (reportNode.path("analysis_eligibility").path("synthetic").asBoolean(false)) {
+            return true;
+        }
+        return "demo".equalsIgnoreCase(reportNode.path("mode").asText());
+    }
+
+    private List<List<Double>> computeOrthomosaicBounds(UUID plotId, UUID surveyId, List<IndexValue> indexValues) {
+        Envelope envelope = new Envelope();
+        for (IndexValue iv : indexValues) {
+            Polygon geom = iv.getUnit().getGeometry();
+            if (geom != null && !geom.isEmpty()) {
+                envelope.expandToInclude(geom.getEnvelopeInternal());
+            }
+        }
+        if (envelope.isNull()) {
+            storageService.readSurveyFileAsString(plotId, surveyId, SurveyResultFileType.GRID)
+                    .ifPresent(raw -> expandEnvelopeFromGeoJson(raw, envelope));
+        }
+        if (envelope.isNull()) {
+            return null;
+        }
+        return List.of(
+                List.of(envelope.getMinY(), envelope.getMinX()),
+                List.of(envelope.getMaxY(), envelope.getMaxX())
+        );
+    }
+
+    private void expandEnvelopeFromGeoJson(String rawGeoJson, Envelope envelope) {
+        try {
+            JsonNode root = objectMapper.readTree(rawGeoJson);
+            JsonNode features = root.path("features");
+            if (!features.isArray()) {
+                return;
+            }
+            for (JsonNode feature : features) {
+                Geometry geom = geoJsonMapper.toGeometry(feature.get("geometry"));
+                if (geom != null && !geom.isEmpty()) {
+                    envelope.expandToInclude(geom.getEnvelopeInternal());
+                }
+            }
+        } catch (Exception ignored) {
+            // Keep envelope unchanged if fallback file cannot be parsed
+        }
     }
 
     private AnalysisUnit saveNewAnalysisUnit(Plot plot, ParsedUnit unit) {
@@ -678,9 +751,11 @@ public class ProcessingResultService {
 
             Geometry geometry = geoJsonMapper.toGeometry(feature.get("geometry"));
             String reason = textOrNull(props.get("reason"));
+            String sourceSurveyId = textOrNull(props.get("survey_id"));
 
             alerts.add(new ParsedAlert(
                     alertCode,
+                    sourceSurveyId,
                     unitCode,
                     anomalyType,
                     indexName,

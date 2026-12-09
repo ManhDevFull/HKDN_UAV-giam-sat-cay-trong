@@ -115,6 +115,8 @@ class SurveyControllerTest {
         UUID plotId = UUID.randomUUID();
         SurveyResultsResponse results = new SurveyResultsResponse(
                 surveyId, plotId, "Vườn A", "SRV-001", "COMPLETED",
+                false,
+                List.of(List.of(10.85, 106.76), List.of(10.851, 106.761)),
                 null, "/api/surveys/" + surveyId + "/files/ndvi-preview",
                 "/api/surveys/" + surveyId + "/files/orthomosaic",
                 "/api/surveys/" + surveyId + "/files/ndvi",
@@ -126,6 +128,8 @@ class SurveyControllerTest {
         mockMvc.perform(get("/api/surveys/{id}/results", surveyId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.processingStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.syntheticDemo").value(false))
+                .andExpect(jsonPath("$.orthomosaicBounds[0][0]").value(10.85))
                 .andExpect(jsonPath("$.analysisUnitCount").value(12))
                 .andExpect(jsonPath("$.alertCount").value(2));
     }

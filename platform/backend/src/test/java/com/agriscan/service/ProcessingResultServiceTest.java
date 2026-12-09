@@ -1,6 +1,7 @@
 package com.agriscan.service;
 
 import com.agriscan.dto.response.ProcessingResultUploadResponse;
+import com.agriscan.dto.response.SurveyResultsResponse;
 import com.agriscan.entity.*;
 import com.agriscan.exception.BadRequestException;
 import com.agriscan.exception.ConflictException;
@@ -16,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.locationtech.jts.geom.Polygon;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -24,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -254,5 +258,140 @@ class ProcessingResultServiceTest {
 
         assertThatThrownBy(() -> service.importProcessingResults(survey.getId(), emptyPayload))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void importProcessingResults_scopesCollidingDemoAlertCodeFromForeignPackage() {
+        when(surveyRepository.findWithPlotById(survey.getId())).thenReturn(Optional.of(survey));
+        when(indexValueRepository.existsBySurveyId(survey.getId())).thenReturn(false);
+        when(alertRepository.existsBySurveyId(survey.getId())).thenReturn(false);
+        when(analysisUnitRepository.findByPlotId(plot.getId())).thenReturn(List.of());
+        when(analysisUnitRepository.save(any(AnalysisUnit.class))).thenAnswer(inv -> {
+            AnalysisUnit u = inv.getArgument(0);
+            u.setId(UUID.randomUUID());
+            return u;
+        });
+
+        String expectedScopedCode = "ALT-demo-001-" + survey.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        when(alertRepository.existsByAlertCode("ALT-demo-001")).thenReturn(true);
+        when(alertRepository.existsByAlertCode(expectedScopedCode)).thenReturn(false);
+
+        String gridJson = """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[106.76, 10.85], [106.761, 10.85], [106.761, 10.851], [106.76, 10.851], [106.76, 10.85]]]
+                      },
+                      "properties": {
+                        "unit_code": "demo-plot:1:1"
+                      }
+                    }
+                  ]
+                }
+                """;
+        String alertsJson = """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[106.76, 10.85], [106.761, 10.85], [106.761, 10.851], [106.76, 10.851], [106.76, 10.85]]]
+                      },
+                      "properties": {
+                        "alert_code": "ALT-demo-001",
+                        "survey_id": "demo-survey",
+                        "unit_ids": ["demo-plot:1:1"],
+                        "index_name": "NDVI",
+                        "observed_value": 0.12,
+                        "reference_value": 0.54,
+                        "anomaly_type": "absolute",
+                        "severity": "high",
+                        "priority_score": 92.0,
+                        "status": "PENDING"
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        ProcessingResultService.UploadPayload payload = new ProcessingResultService.UploadPayload(
+                null, null, null, null,
+                new MockMultipartFile("grid", "grid.geojson", "application/geo+json", gridJson.getBytes(StandardCharsets.UTF_8)),
+                null,
+                new MockMultipartFile("alerts", "alerts.geojson", "application/geo+json", alertsJson.getBytes(StandardCharsets.UTF_8)),
+                null, false
+        );
+
+        ProcessingResultUploadResponse response = service.importProcessingResults(survey.getId(), payload);
+
+        ArgumentCaptor<List<Alert>> captor = ArgumentCaptor.forClass(List.class);
+        verify(alertRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).hasSize(1);
+        assertThat(captor.getValue().get(0).getAlertCode()).isEqualTo(expectedScopedCode);
+        assertThat(response.warnings()).anyMatch(w -> w.contains("Scoped reused alert_code"));
+    }
+
+    @Test
+    void getSurveyResults_computesOrthomosaicBoundsAndDetectsSyntheticDemo() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        GeoJsonMapper geoMapper = new GeoJsonMapper(mapper);
+        Polygon unitPolygon = geoMapper.toPolygon(mapper.readTree("""
+                {
+                  "type": "Polygon",
+                  "coordinates": [[[106.76, 10.85], [106.762, 10.85], [106.762, 10.853], [106.76, 10.853], [106.76, 10.85]]]
+                }
+                """));
+
+        AnalysisUnit unit = AnalysisUnit.builder()
+                .id(UUID.randomUUID())
+                .plot(plot)
+                .unitCode("demo-plot:1:1")
+                .geometry(unitPolygon)
+                .build();
+        IndexValue iv = IndexValue.builder()
+                .id(UUID.randomUUID())
+                .survey(survey)
+                .unit(unit)
+                .indexName("NDVI")
+                .meanValue(0.32)
+                .pixelCount(100)
+                .build();
+
+        String demoSummary = """
+                {
+                  "survey_id": "demo-survey",
+                  "status": "completed",
+                  "analysis_eligibility": {
+                    "eligible": false,
+                    "synthetic": true
+                  }
+                }
+                """;
+        String reportPath = storageService.storeSurveyFile(
+                plot.getId(),
+                survey.getId(),
+                SurveyResultFileType.PROCESSING_REPORT,
+                new MockMultipartFile("processingReport", "summary.json", "application/json", demoSummary.getBytes(StandardCharsets.UTF_8))
+        );
+        survey.setMetadataPath(reportPath);
+        survey.setProcessingStatus("COMPLETED");
+
+        when(surveyRepository.findWithPlotById(survey.getId())).thenReturn(Optional.of(survey));
+        when(indexValueRepository.findBySurveyId(survey.getId())).thenReturn(List.of(iv));
+        when(alertRepository.countBySurveyId(survey.getId())).thenReturn(1L);
+
+        SurveyResultsResponse results = service.getSurveyResults(survey.getId());
+
+        assertThat(results.syntheticDemo()).isTrue();
+        assertThat(results.orthomosaicBounds()).isNotNull().hasSize(2);
+        assertThat(results.orthomosaicBounds().get(0)).containsExactly(10.85, 106.76);
+        assertThat(results.orthomosaicBounds().get(1)).containsExactly(10.853, 106.762);
     }
 }

@@ -11,6 +11,8 @@ public record SurveyResultsResponse(
         String plotName,
         String surveyCode,
         String processingStatus,
+        Boolean syntheticDemo,
+        List<List<Double>> orthomosaicBounds,
         String orthomosaicUrl,
         String ndviPreviewUrl,
         String orthomosaicDownloadUrl,

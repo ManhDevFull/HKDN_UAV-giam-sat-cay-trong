@@ -65,6 +65,16 @@ export const surveyService = {
     }
   },
 
+  async getAlertsGeoJson(surveyId) {
+    try {
+      const response = await apiClient.get(`/surveys/${surveyId}/files/alerts`);
+      const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+      return data?.type === 'FeatureCollection' ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
   async create(payload) {
     const response = await apiClient.post('/surveys', payload);
     return response.data;
