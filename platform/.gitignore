@@ -18,6 +18,7 @@
 storage/raw/*
 storage/processed/*
 storage/uploads/*
+storage/plots/
 !storage/**/.gitkeep
 
 # Backend

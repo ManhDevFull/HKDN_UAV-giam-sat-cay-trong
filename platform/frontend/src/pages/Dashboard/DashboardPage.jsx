@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { plotService } from '../../services/plotService';
-import alertsDemo from '../../mock/alerts.mock.geojson';
+import { alertService } from '../../services/alertService';
 
 export default function DashboardPage() {
   const [plots, setPlots] = useState([]);
+  const [alertCount, setAlertCount] = useState(0);
   const [isDemo, setIsDemo] = useState(false);
 
   useEffect(() => {
     plotService.list({ size: 50 }).then((res) => {
       setPlots(res.items);
       setIsDemo(res.isDemo);
+    });
+    alertService.list({ size: 1 }).then((res) => {
+      setAlertCount(res.total);
     });
   }, []);
 
@@ -43,8 +47,8 @@ export default function DashboardPage() {
           <div className="stat-value">{totalAreaHa.toFixed(2)} ha</div>
         </div>
         <div className="card">
-          <h3>Cảnh báo bất thường (DEMO)</h3>
-          <div className="stat-value">{alertsDemo.features.length}</div>
+          <h3>Cảnh báo bất thường {isDemo ? '(DEMO)' : ''}</h3>
+          <div className="stat-value">{alertCount}</div>
         </div>
       </div>
 

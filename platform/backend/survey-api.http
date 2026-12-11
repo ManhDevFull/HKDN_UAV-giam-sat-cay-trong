@@ -1,0 +1,105 @@
+### AgriScan Platform — Survey & Processing Results Upload HTTP Verification Suite
+### Sử dụng với VS Code REST Client hoặc IntelliJ HTTP Client
+
+@baseUrl = http://localhost:8080/api
+@plotId = REPLACE_WITH_PLOT_UUID
+@surveyId = REPLACE_WITH_SURVEY_UUID
+### Thư mục đầu ra của Nhóm B (vd chạy "agriscan demo --output processing/output/demo")
+@groupBOutputDir = ../../processing/output/demo
+
+### 1. Tạo Plot mẫu
+POST {{baseUrl}}/plots
+Content-Type: application/json
+
+{
+  "name": "Vườn Chuối Thực Nghiệm A1",
+  "cropType": "Chuối",
+  "ownerName": "HTX Chư Sê",
+  "boundary": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [108.0000, 13.7000],
+        [108.0010, 13.7000],
+        [108.0010, 13.7010],
+        [108.0000, 13.7010],
+        [108.0000, 13.7000]
+      ]
+    ]
+  }
+}
+
+### 2. Tạo Survey mới cho Plot
+POST {{baseUrl}}/surveys
+Content-Type: application/json
+
+{
+  "plotId": "{{plotId}}",
+  "surveyCode": "survey_2026-12-07_plot-A_001",
+  "startedAt": "2026-12-07T08:30:00+07:00",
+  "endedAt": "2026-12-07T09:10:00+07:00",
+  "acquisitionMethod": "pole",
+  "operator": "Huỳnh Trương Nhật",
+  "cameraModel": "MAPIR Survey3W",
+  "cameraFilter": "RGN"
+}
+
+### 3. Lấy danh sách Survey (lọc theo plotId / status)
+GET {{baseUrl}}/surveys?plotId={{plotId}}&page=0&size=20
+
+### 4. Upload kết quả xử lý Nhóm B (GeoJSON + JSON + CSV/XLSX + Raster)
+### Lưu ý: cần có sẵn thư mục đầu ra của Nhóm B tại {{groupBOutputDir}}
+POST {{baseUrl}}/surveys/{{surveyId}}/processing-results?replace=false
+Content-Type: multipart/form-data; boundary=AgriBoundary
+
+--AgriBoundary
+Content-Disposition: form-data; name="grid"; filename="grid.geojson"
+Content-Type: application/geo+json
+
+< {{groupBOutputDir}}/maps/grid.geojson
+--AgriBoundary
+Content-Disposition: form-data; name="statistics"; filename="statistics.json"
+Content-Type: application/json
+
+< {{groupBOutputDir}}/maps/statistics.json
+--AgriBoundary
+Content-Disposition: form-data; name="alerts"; filename="alerts.geojson"
+Content-Type: application/geo+json
+
+< {{groupBOutputDir}}/alerts/alerts.geojson
+--AgriBoundary
+Content-Disposition: form-data; name="processingReport"; filename="summary.json"
+Content-Type: application/json
+
+< {{groupBOutputDir}}/summary.json
+--AgriBoundary--
+
+### 5. [NEGATIVE TEST] Chặn file giả mạo magic bytes (ví dụ file .png chứa script) -> kỳ vọng 400 Bad Request
+POST {{baseUrl}}/surveys/{{surveyId}}/processing-results
+Content-Type: multipart/form-data; boundary=EvilBoundary
+
+--EvilBoundary
+Content-Disposition: form-data; name="ndviPreview"; filename="spoofed.png"
+Content-Type: image/png
+
+<?php echo "evil"; ?>
+--EvilBoundary--
+
+### 6. [NEGATIVE TEST] Import CSV có dòng sai định dạng -> kỳ vọng 422 Unprocessable Entity + Rollback toàn bộ
+POST {{baseUrl}}/surveys/{{surveyId}}/processing-results?replace=true
+Content-Type: multipart/form-data; boundary=BadCsvBoundary
+
+--BadCsvBoundary
+Content-Disposition: form-data; name="statistics"; filename="bad_statistics.csv"
+Content-Type: text/csv
+
+unit_code,index_name,mean_value,pixel_count
+plot-A:1:1,NDVI,0.62,120
+,NDVI,2.50,-10
+--BadCsvBoundary--
+
+### 7. Xem kết quả & thống kê của Survey
+GET {{baseUrl}}/surveys/{{surveyId}}/results
+
+### 8. Tải file an toàn theo fileKey allowlist
+GET {{baseUrl}}/surveys/{{surveyId}}/files/processing-report

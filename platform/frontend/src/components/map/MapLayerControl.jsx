@@ -4,6 +4,7 @@ export default function MapLayerControl({
   orthomosaicOpacity = 0.85,
   onOpacityChange,
   orthomosaicStatus = 'DEMO',
+  alertsStatus = 'DEMO',
 }) {
   return (
     <div className="layer-control-card">
@@ -57,7 +58,12 @@ export default function MapLayerControl({
           checked={layers.alerts}
           onChange={() => onToggle('alerts')}
         />
-        <span>Cảnh báo bất thường (DEMO)</span>
+        <span>
+          Cảnh báo sàng lọc{' '}
+          <span className={`badge-inline ${alertsStatus === 'LIVE' ? 'live' : 'demo'}`}>
+            {alertsStatus}
+          </span>
+        </span>
       </label>
 
       <div className="map-legend">

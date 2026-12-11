@@ -3,6 +3,7 @@ import MainLayout from '../components/layout/MainLayout';
 import DashboardPage from '../pages/Dashboard/DashboardPage';
 import PlotsPage from '../pages/Plots/PlotsPage';
 import SurveysPage from '../pages/Surveys/SurveysPage';
+import AlertsPage from '../pages/Alerts/AlertsPage';
 import MapPage from '../pages/Map/MapPage';
 
 export default function AppRoutes() {
@@ -12,6 +13,7 @@ export default function AppRoutes() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/plots" element={<PlotsPage />} />
         <Route path="/surveys" element={<SurveysPage />} />
+        <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/map" element={<MapPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

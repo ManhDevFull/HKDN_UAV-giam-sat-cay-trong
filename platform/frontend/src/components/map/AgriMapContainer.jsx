@@ -15,10 +15,33 @@ const BASE_MAPS = {
   },
 };
 
-function FitBoundsController({ plots }) {
+function FitBoundsController({ plots, focusBounds, focusTarget }) {
   const map = useMap();
 
   useEffect(() => {
+    if (!focusTarget) return;
+    if (Array.isArray(focusTarget.bounds) && focusTarget.bounds.length === 2) {
+      const targetBounds = L.latLngBounds(focusTarget.bounds);
+      if (targetBounds.isValid()) {
+        map.flyToBounds(targetBounds, { padding: [70, 70], maxZoom: 21, duration: 0.7 });
+        return;
+      }
+    }
+    if (Array.isArray(focusTarget.center) && focusTarget.center.length === 2) {
+      map.flyTo(focusTarget.center, 20, { duration: 0.7 });
+    }
+  }, [focusTarget, map]);
+
+  useEffect(() => {
+    if (focusTarget) return;
+    if (Array.isArray(focusBounds) && focusBounds.length === 2) {
+      const rasterBounds = L.latLngBounds(focusBounds);
+      if (rasterBounds.isValid()) {
+        map.flyToBounds(rasterBounds, { padding: [40, 40], maxZoom: 21, duration: 0.8 });
+        return;
+      }
+    }
+
     if (!plots || plots.length === 0) return;
     const features = plots
       .filter((p) => p.boundary)
@@ -34,13 +57,15 @@ function FitBoundsController({ plots }) {
     if (bounds.isValid()) {
       map.flyToBounds(bounds, { padding: [40, 40], duration: 0.8 });
     }
-  }, [plots, map]);
+  }, [plots, focusBounds, focusTarget, map]);
 
   return null;
 }
 
 export default function AgriMapContainer({
   plots = [],
+  focusBounds = null,
+  focusTarget = null,
   center = [10.8512, 106.7704],
   zoom = 16,
   children,
@@ -63,14 +88,15 @@ export default function AgriMapContainer({
         ))}
       </div>
 
-      <MapContainer center={center} zoom={zoom} className="leaflet-host">
+      <MapContainer center={center} zoom={zoom} maxZoom={22} className="leaflet-host">
         <TileLayer
           key={baseMap}
           url={activeLayer.url}
           attribution={activeLayer.attribution}
-          maxZoom={20}
+          maxNativeZoom={19}
+          maxZoom={22}
         />
-        <FitBoundsController plots={plots} />
+        <FitBoundsController plots={plots} focusBounds={focusBounds} focusTarget={focusTarget} />
         {children}
       </MapContainer>
     </div>
