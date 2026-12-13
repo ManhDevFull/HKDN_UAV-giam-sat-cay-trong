@@ -1,0 +1,60 @@
+# ROI definitions for Lab 2B scene images.
+coordinate_convention: >
+  [x0, y0, x1, y1] in full-resolution sensor pixels (4000 x 3000), origin top-left,
+  x1/y1 exclusive. Same grid as the camera JPG.
+method: >
+  Manual rectangles chosen on a preview rendered from the RAW (CFA planes, no demosaic) with a
+  50-px / 10-px grid. Panels: rectangle inset >= 20 px from every visible panel edge (edge
+  removed). Stable object: front face of the striped block only (top face and edges excluded).
+  Fresh plant: 60x60 px inside the densest part of the leaf canopy. Same method for all sessions.
+panel_identity: >
+  white_panel = larger panel on the right of the plant; gray_panel = smaller panel on the left.
+  Pipeline checks DN(white) > DN(gray) in every band and flags otherwise.
+confirmed_by: "AI agent (Antigravity), 2026-11-20 - nhóm cần xác nhận lại bằng ảnh overlay outputs/qc/roi_*.png"
+dark_roi: full_frame
+captures:
+  S1_SCENE1:
+    white_panel:   [1810, 1300, 2000, 1520]
+    gray_panel:    [1200, 1330, 1310, 1510]
+    fresh_plant:   [1580, 1320, 1640, 1380]
+    stable_object: [1360, 1490, 1455, 1530]
+  S1_SCENE2:
+    white_panel:   [1760, 1340, 1960, 1560]
+    gray_panel:    [1150, 1365, 1270, 1540]
+    fresh_plant:   [1530, 1360, 1590, 1420]
+    stable_object: [1310, 1525, 1415, 1575]
+  S1_SCENE3:
+    white_panel:   [1740, 1350, 1940, 1570]
+    gray_panel:    [1115, 1370, 1235, 1550]
+    fresh_plant:   [1500, 1360, 1560, 1420]
+    stable_object: [1275, 1530, 1380, 1580]
+  S2_SCENE1:
+    white_panel:   [2050, 1580, 2260, 1850]
+    gray_panel:    [1320, 1650, 1460, 1850]
+    fresh_plant:   [1580, 1660, 1640, 1720]
+    stable_object: [1890, 1895, 2020, 1955]
+  S2_SCENE2:
+    white_panel:   [2070, 1340, 2300, 1570]
+    gray_panel:    [1455, 1405, 1585, 1590]
+    fresh_plant:   [1720, 1405, 1780, 1465]
+    stable_object: [1975, 1620, 2100, 1670]
+  S2_SCENE3:
+    white_panel:   [2170, 1420, 2400, 1650]
+    gray_panel:    [1550, 1475, 1675, 1660]
+    fresh_plant:   [1775, 1475, 1835, 1535]
+    stable_object: [2065, 1695, 2185, 1748]
+  S3_SCENE1:
+    white_panel:   [2080, 1420, 2320, 1720]
+    gray_panel:    [1415, 1515, 1550, 1710]
+    fresh_plant:   [1700, 1500, 1760, 1560]
+    stable_object: [1910, 1710, 2030, 1765]
+  S3_SCENE2:
+    white_panel:   [2110, 1360, 2350, 1650]
+    gray_panel:    [1445, 1450, 1585, 1645]
+    fresh_plant:   [1720, 1435, 1780, 1495]
+    stable_object: [1940, 1640, 2060, 1700]
+  S3_SCENE3:
+    white_panel:   [2130, 1305, 2370, 1595]
+    gray_panel:    [1465, 1395, 1605, 1590]
+    fresh_plant:   [1715, 1380, 1775, 1440]
+    stable_object: [1960, 1585, 2085, 1640]

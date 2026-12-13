@@ -1,0 +1,29 @@
+# Lab 2B — Khong push anh RAW/JPG, file nen .zip va moi truong ao len Git
+
+# Thu muc anh tho & file nen
+Ảnh chụp lab2b 3 phiên/
+lab2b/data/raw/
+lab2b/data/jpg/
+lab2b.zip
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.zip
+*.rar
+
+# Moi truong ao, cache & log chay
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+lab2b/outputs/logs/
+
+# File tam Office & OS
+*.docx
+*.xlsx
+Thumbs.db
+.DS_Store

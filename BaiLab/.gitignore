@@ -1,0 +1,56 @@
+# ==============================================================================
+# AgriScan — File .gitignore chung (thu muc goc)
+# Theo quy uoc 05-Phan-cong-nhom-6.md & 08-Tieu-chi-danh-gia.md:
+# KHONG commit anh RAW/JPG nang, orthomosaic, file nen .rar/.zip, moi truong ao
+# ==============================================================================
+
+# --- Du lieu anh tho & raster nang (luu tren Google Drive / o cung ngoai) ---
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.DNG
+*.dng
+*.TIF
+*.tif
+*.TIFF
+*.tiff
+*.md
+
+# --- File nen dung luong lon ---
+*.rar
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.gz
+
+# --- Moi truong ao Python & cache ---
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# --- File tam cua Microsoft Office (Word / Excel) ---
+~$*.docx
+~$*.xlsx
+~$*.pptx
+*.tmp
+
+# --- He dieu hanh & IDE ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
