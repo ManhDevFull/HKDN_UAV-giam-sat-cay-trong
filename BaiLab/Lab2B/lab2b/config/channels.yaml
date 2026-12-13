@@ -1,0 +1,32 @@
+# Band mapping for MAPIR Survey3W, filter RGN.
+# status must be VERIFIED, otherwise the pipeline stops with CHANNEL_MAPPING_UNVERIFIED.
+status: VERIFIED
+camera_model: Survey3W_RGN
+filter: RGN
+
+# band -> sensor CFA colour (RGGB mosaic, no demosaic; each band uses only its own CFA sites)
+bands:
+  Red:   {cfa: R, sites: [[0, 0]]}
+  Green: {cfa: G, sites: [[0, 1], [1, 0]]}
+  NIR:   {cfa: B, sites: [[1, 1]]}
+
+verification:
+  model_filter_source: >
+    EXIF Make=MAPIR, Model=Survey3W_RGN on all 15 Lab 2B JPGs; morning metadata.json
+    camera="MAPIR Survey3", filter="RGN".
+  band_assignment_source: >
+    MAPIR documentation for the Survey3 RGN filter: image channel 1 (red) = Red 660 nm,
+    channel 2 (green) = Green 550 nm, channel 3 (blue) = NIR 850 nm.
+  raw_layout_check: >
+    Done on Lab 2B files (scratch script raw_layout_check.py, reproduced by
+    `python -m lab2b.cli inspect-raw`). Four 12-bit packings were decoded; only the LSB-first
+    packing (p0=b0|(b1&0xF)<<8, p1=(b1>>4)|b2<<4, same as MATLAB 'ubit12' little-endian) gives
+    a smooth image (same-colour neighbour roughness 0.088 vs >=0.129 afternoon_01; 0.025 vs
+    >=0.226 noon_01) and a plausible dark frame (mean 7.7 DN, max <=37). CFA sites (0,1) and
+    (1,0) have equal means and correlate best with JPG green (0.982 noon_01); site (0,0) correlates
+    best with JPG red; site (1,1) has the highest correlation with JPG blue of all sites
+    (0.903 noon_01, 0.796 afternoon_01) -> RGGB.
+  limitations: >
+    No MAPIR SDK/official decoder was provided with the repo. Raw CFA bands are used without
+    MAPIR's crosstalk/colour correction (MCC/Chloros), so Red and Green may contain NIR leakage.
+    Values are relative DN, not MCC-processed bands.

@@ -1,0 +1,26 @@
+# Lab 1 — Khong push anh RAW/JPG, file nen .rar va moi truong ao .venv len Git
+
+# Thu muc anh tho & file nen
+Bộ ảnh chụp/
+script/data/
+script.rar
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.rar
+*.zip
+
+# Moi truong ao & cache Python
+script/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# File tam Office & OS
+*.docx
+*.xlsx
+Thumbs.db
+.DS_Store
