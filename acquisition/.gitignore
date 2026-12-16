@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Survey & raw image data (never commit large imagery)
+*.RAW
+*.raw
+*.CR2
+*.cr2
+*.DNG
+*.dng
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.TIF
+*.tif
+*.TIFF
+*.tiff
+data/
+output/
+AgriScan-Data/

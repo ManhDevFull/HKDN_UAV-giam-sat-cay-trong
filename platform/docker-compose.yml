@@ -45,26 +45,12 @@ services:
       DB_URL: ${DB_URL}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5174}
       STORAGE_ROOT: /app/storage
     volumes:
       - ./storage:/app/storage
     ports:
       - "8080:8080"
-
-  # 4. React + Vite + Leaflet Frontend
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: agriscan-frontend
-    restart: unless-stopped
-    environment:
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
-    ports:
-      - "5173:5173"
-    depends_on:
-      - backend
 
 volumes:
   agriscan_pgdata:
