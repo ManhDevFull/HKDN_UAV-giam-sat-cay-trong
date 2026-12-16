@@ -1,0 +1,58 @@
+{
+  "type": "FeatureCollection",
+  "name": "DEMO_ALERTS",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "demoLabel": "DEMO",
+        "alertCode": "ALT-A1-01-DEMO",
+        "anomalyType": "spatial",
+        "indexName": "NDVI",
+        "observedValue": 0.34,
+        "referenceValue": 0.68,
+        "severity": "high",
+        "status": "PENDING",
+        "reason": "DEMO: Suy giảm NDVI cục bộ góc Đông Bắc"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [106.7695, 10.8512],
+            [106.7700, 10.8512],
+            [106.7700, 10.8516],
+            [106.7695, 10.8516],
+            [106.7695, 10.8512]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "demoLabel": "DEMO",
+        "alertCode": "ALT-B2-02-DEMO",
+        "anomalyType": "temporal",
+        "indexName": "NDRE",
+        "observedValue": 0.42,
+        "referenceValue": 0.59,
+        "severity": "medium",
+        "status": "ASSIGNED",
+        "reason": "DEMO: Giảm chỉ số diệp lục so với đợt khảo sát trước"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [106.7711, 10.8509],
+            [106.7717, 10.8509],
+            [106.7717, 10.8514],
+            [106.7711, 10.8514],
+            [106.7711, 10.8509]
+          ]
+        ]
+      }
+    }
+  ]
+}

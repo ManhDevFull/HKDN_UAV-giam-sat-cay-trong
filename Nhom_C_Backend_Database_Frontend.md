@@ -43,13 +43,11 @@ code sâu.
   ORM            Spring Data JPA
   Migration      Flyway
   Frontend       ReactJS + Vite
-  Map            Leaflet hoặc MapLibre
+  Map            Leaflet
   HTTP           Axios
   API test       Postman
   Backend test   JUnit/Mockito
   Container      Docker Compose
-
-Chọn một thư viện bản đồ chính.
 
 ## 4. Cấu trúc thư mục
 
@@ -236,7 +234,8 @@ PLOTS
     kết quả chính thức/unit/index.
 -   Tạo spatial index cho geometry thường truy vấn.
 -   Dùng `TIMESTAMPTZ`.
--   Thống nhất SRID; kiểm tra chuyển CRS khi tính diện tích.
+-   Thống nhất lưu trữ toàn bộ cột GEOMETRY trong PostGIS ở SRID 4326 (WGS 84) để
+    tương thích trực tiếp với chuẩn GeoJSON của Leaflet; chỉ chuyển sang hệ chiếu phẳng (như UTM Zone 48N / EPSG:32648) bên trong câu lệnh SQL khi tính diện tích (area_m2).
 -   Chọn quy tắc xóa phù hợp, không xóa cascade lịch sử ngoài chủ đích.
 
 ## 6. Flyway migration
@@ -406,10 +405,8 @@ npm create vite@latest frontend -- --template react
 cd frontend
 npm install
 npm install axios react-router-dom leaflet react-leaflet
+npm install axios react-router-dom leaflet react-leaflet leaflet-side-by-side
 ```
-
-Nếu chọn MapLibre thì cài thư viện tương ứng thay cho React Leaflet.
-
 Cấu trúc:
 
 ``` text

@@ -1,0 +1,7 @@
+numpy
+pandas
+Pillow
+rawpy
+tifffile
+openpyxl
+python-docx

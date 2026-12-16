@@ -1,0 +1,27 @@
+# Camera / decoder configuration for Lab 2B.
+# Every value below is either read from the Lab 2B files themselves or marked unverified.
+camera:
+  make: MAPIR                      # EXIF Make (all Lab 2B JPGs)
+  model_exif: Survey3W_RGN         # EXIF Model (all Lab 2B JPGs)
+  serial_exif: Svy325210289        # EXIF CameraSerialNumber (all Lab 2B JPGs)
+  firmware: null                   # EXIF Software = "Verx.xx" (placeholder, not a usable version)
+
+raw:
+  extension: .RAW
+  decoder: survey3_packed12_lsb_first
+  width: 4000
+  height: 3000
+  header_bytes: 0
+  file_size_bytes: 18000000        # observed on all 15 Lab 2B RAW files = 4000*3000*12/8
+  container_bit_depth: 12          # deduced from file size (2 px per 3 bytes), not from a numpy dtype
+  cfa_pattern: RGGB                # verified empirically, see channels.yaml -> verification
+
+exposure_check:
+  # Effective max (white level) of the sensor is NOT documented for this camera in the repo.
+  # The 80 % rule is therefore reported as UNKNOWN (no automatic conclusion).
+  effective_max_dn: null
+  white_limit_fraction: 0.80
+  # Observed on the Lab 2B RAWs: saturated areas are written as a repeating set of codes
+  # {3871, 3886, 3902, 3947} (equal counts, e.g. ~941k each in noon_02). Pixels >= this value
+  # are counted as "at the observed saturation plateau" (direct evidence of clipping).
+  saturation_plateau_min_dn: 3871

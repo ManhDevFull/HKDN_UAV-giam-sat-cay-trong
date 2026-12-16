@@ -1,0 +1,44 @@
+[
+  {
+    "id": "demo-plot-001",
+    "demoLabel": "DEMO",
+    "name": "Vườn Lúa ST25 - Khu A1 (DEMO)",
+    "cropType": "Lúa ST25",
+    "ownerName": "HTX Nông nghiệp Tân Bình",
+    "areaM2": 18450.5,
+    "createdAt": "2026-11-20T08:00:00Z",
+    "boundary": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [106.7685, 10.8505],
+          [106.7702, 10.8505],
+          [106.7702, 10.8518],
+          [106.7685, 10.8518],
+          [106.7685, 10.8505]
+        ]
+      ]
+    }
+  },
+  {
+    "id": "demo-plot-002",
+    "demoLabel": "DEMO",
+    "name": "Vườn Xoài Cát Hòa Lộc - Khu B2 (DEMO)",
+    "cropType": "Xoài",
+    "ownerName": "Trang trại Minh Tâm",
+    "areaM2": 14200.0,
+    "createdAt": "2026-11-21T09:30:00Z",
+    "boundary": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [106.7708, 10.8506],
+          [106.7723, 10.8506],
+          [106.7723, 10.8519],
+          [106.7708, 10.8519],
+          [106.7708, 10.8506]
+        ]
+      ]
+    }
+  }
+]
