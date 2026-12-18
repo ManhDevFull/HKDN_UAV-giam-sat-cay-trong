@@ -2,6 +2,7 @@
 
 # Thu muc anh tho & file nen
 Anh_lab3/
+Anh_Lab3_Lan2/
 script_lab3.zip
 *.RAW
 *.raw
@@ -22,3 +23,5 @@ __pycache__/
 ~$*.xlsx
 Thumbs.db
 .DS_Store
+
+output_lan2/

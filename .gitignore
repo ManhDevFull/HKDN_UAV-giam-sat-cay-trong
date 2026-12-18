@@ -111,3 +111,24 @@ Thumbs.db
 03-Yeu-cau-tinh-nang.md
 04-Ke-hoach-16-tuan.md
 05-Phan-cong-nhom-6.md
+
+# ==========================================
+# 7. Dữ liệu nặng, gói nén ODM & file tạm trong BaiLab/
+# ==========================================
+*.zip
+*.rar
+*.7z
+data2/
+outputs2/
+output_lan2/
+calibrated_tiff/
+odm/
+Anh_Chup_2/
+Anh_lab3/
+Anh_Lab3_Lan2/
+Ảnh chụp lab2b 3 phiên/
+Ảnh chụp lab2b lần 2/
+~$*.xlsx
+~$*.docx
+*_moi.xlsx
+*_moi.docx

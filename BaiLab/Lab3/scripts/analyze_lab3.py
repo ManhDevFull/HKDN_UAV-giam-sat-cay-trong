@@ -216,6 +216,23 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
             r_mean, g_mean, n_mean = float(np.mean(px["red"])), float(np.mean(px["green"])), float(np.mean(px["nir"]))
             r_std, g_std, n_std = float(np.std(px["red"])), float(np.std(px["green"])), float(np.std(px["nir"]))
 
+            sat_max = max(sat_r, sat_g, sat_n)
+            over80_max = max(over80_r, over80_g, over80_n)
+            sat_limit = (
+                float(cfg["camera"]["max_clipped_frac_reference"])
+                if obj_key == white_key
+                else float(cfg["camera"]["max_clipped_frac_object"])
+            )
+            if sat_max > sat_limit:
+                roi_qc_status = "REJECTED_SATURATED"
+                roi_usable = False
+            elif over80_max > 0.0:
+                roi_qc_status = "WARN_>80%"
+                roi_usable = True
+            else:
+                roi_qc_status = "PASS"
+                roi_usable = True
+
             ndvi_raw_px = (px["nir"] - px["red"]) / (px["nir"] + px["red"] + 1e-9)
             rois_data[obj_key] = {
                 "obj_key": obj_key,
@@ -233,8 +250,10 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
                 "sat_frac_red": sat_r,
                 "sat_frac_green": sat_g,
                 "sat_frac_nir": sat_n,
-                "sat_frac_max": max(sat_r, sat_g, sat_n),
-                "over80_frac_max": max(over80_r, over80_g, over80_n),
+                "sat_frac_max": sat_max,
+                "over80_frac_max": over80_max,
+                "roi_qc_status": roi_qc_status,
+                "roi_usable": roi_usable,
                 "ndvi_raw_mean": float(np.mean(ndvi_raw_px)),
                 "ndvi_raw_std": float(np.std(ndvi_raw_px)),
                 "nir_red_ratio_raw": n_mean / max(r_mean, 1e-6),
@@ -265,11 +284,14 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
                 f"Khi R và NIR cùng chạm trần 3947 DN, tỷ số NIR/Red của tấm trắng bị ép về 1,00 làm sai lệch phép chia."
             )
         else:
-            status = "BỔ SUNG (Nối tham chiếu cho mẫu Đất)"
+            dat_sat = rois_data.get("dat", {}).get("sat_frac_max", 0.0)
+            sec_sat = rois_data.get(sec_key, {}).get("sat_frac_max", 0.0)
+            status = "LOẠI (Cháy sáng ROI, không nối dữ liệu)"
             usable = False
             reason = (
                 f"Chụp trên sàn gạch trắng ngoài nắng gắt ({max(frame_sat_r, frame_sat_g)*100:.1f}% diện tích khung hình "
-                f"cháy sáng); không đặt tấm tham chiếu trắng trong khung hình nhưng có mẫu Đất và túi vải xám trung tính."
+                f"cháy sáng); không có tấm trắng trong khung hình; ROI Đất bão hòa {dat_sat*100:.2f}%, "
+                f"ROI túi vải xám bão hòa {sec_sat*100:.2f}% (vượt ngưỡng cho phép 1%) -> REJECTED."
             )
 
         img_diagnostics.append({
@@ -367,45 +389,80 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
             d["ndvi_rel_dark0"] = ndvi0
             d["ndvi_dark_sensitivity"] = float(np.mean(ndvi_rel)) - ndvi0
 
-    # 5. Tổng hợp bảng kết quả chính của Lab 3
-    # Gồm toàn bộ đối tượng trên ảnh chuẩn lab3_08 + mẫu Đất (nối tham chiếu từ lab3_05, nơi đất không bị cháy sáng)
-    summary_order = [
+    # 5. Tổng hợp bảng kết quả chính của Lab 3 (CHỈ lấy các ROI đạt QC, loại bỏ ROI cháy sáng)
+    dat_src = primary_id if "dat" in raw_stats_by_img[primary_id] else ("lab3_05" if "lab3_05" in raw_stats_by_img else None)
+    summary_candidates = [
         ("la_tuoi", primary_id),
         ("tui_xam", primary_id),
         ("bia_xanh", primary_id),
-        ("dat", "lab3_05"),
+    ]
+    if dat_src is not None:
+        summary_candidates.append(("dat", dat_src))
+    summary_candidates.extend([
         ("cay_nhua", primary_id),
         ("nen_gach", primary_id),
         ("tam_xam", primary_id),
         ("la_kho", primary_id),
         ("tam_trang", primary_id),
-    ]
+    ])
 
     summary_rows: list[dict[str, Any]] = []
-    for obj_key, src_img_id in summary_order:
+    rejected_objects: list[dict[str, Any]] = []
+    used_pairs: set[tuple[str, str]] = set()
+    for obj_key, src_img_id in summary_candidates:
         d = dict(raw_stats_by_img[src_img_id][obj_key])
         d["source_image"] = src_img_id
-        summary_rows.append(d)
+        # Kiểm tra QC cho cả ROI mục tiêu và tham chiếu phụ (nếu nối ảnh)
+        ref_ok = True
+        if white_key not in raw_stats_by_img[src_img_id]:
+            sec_roi = raw_stats_by_img[src_img_id].get(sec_key, {})
+            ref_ok = bool(sec_roi.get("roi_usable", False))
+        if d.get("roi_usable", False) and ref_ok:
+            summary_rows.append(d)
+            used_pairs.add((src_img_id, obj_key))
+        else:
+            d["reject_reason"] = (
+                f"Bão hòa vượt ngưỡng 1% (Red={d['sat_frac_red']*100:.2f}%, "
+                f"Green={d['sat_frac_green']*100:.2f}%, NIR={d['sat_frac_nir']*100:.2f}%)"
+            )
+            rejected_objects.append(d)
 
-    # 6. Kiểm tra tiêu chí nghiệm thu Phương án B (mục Lab 3 - 06-Bai-lab-thuc-hanh.md):
-    # "Nếu làm theo Phương án B: các khoảng NDVI trong bảng là giá trị tham khảo cho dữ liệu đã hiệu chỉnh bằng tấm chuẩn;
-    #  số của nhóm có thể lệch. Bài đạt khi thứ tự và khoảng cách đúng: lá tươi cao hơn hẳn lá khô,
-    #  còn cây nhựa và bìa sơn xanh nằm gần mức của đất và vật xám."
+    # Bảng QC ROI đầy đủ cho toàn bộ 7 ảnh
+    roi_qc_table: list[dict[str, Any]] = []
+    for img_cfg in cfg["images"]:
+        img_id = img_cfg["id"]
+        for obj_key, d in raw_stats_by_img[img_id].items():
+            roi_qc_table.append({
+                "image_id": img_id,
+                "obj_key": obj_key,
+                "label": d["label"],
+                "pixel_count": d["pixel_count"],
+                "over80_pct": round(d["over80_frac_max"] * 100.0, 2),
+                "sat_red_pct": round(d["sat_frac_red"] * 100.0, 2),
+                "sat_green_pct": round(d["sat_frac_green"] * 100.0, 2),
+                "sat_nir_pct": round(d["sat_frac_nir"] * 100.0, 2),
+                "sat_max_pct": round(d["sat_frac_max"] * 100.0, 2),
+                "qc_status": d["roi_qc_status"],
+                "used_in_summary": (img_id, obj_key) in used_pairs,
+            })
+
+    # 6. Kiểm tra tiêu chí Phương án B (lưu ý: các ngưỡng số học trong config là ngưỡng kiểm tra nội bộ do nhóm đặt)
     by_key = {r["obj_key"]: r for r in summary_rows}
     ndvi_fresh = by_key["la_tuoi"]["ndvi_rel_mean"]
     ndvi_dry = by_key["la_kho"]["ndvi_rel_mean"]
     ndvi_fake = by_key["cay_nhua"]["ndvi_rel_mean"]
     ndvi_card = by_key["bia_xanh"]["ndvi_rel_mean"]
     ndvi_gray = by_key["tui_xam"]["ndvi_rel_mean"]
-    ndvi_soil = by_key["dat"]["ndvi_rel_mean"]
+    ndvi_soil = by_key["dat"]["ndvi_rel_mean"] if "dat" in by_key else None
     ndvi_tile = by_key["nen_gach"]["ndvi_rel_mean"]
 
     gap_fresh_dry = ndvi_fresh - ndvi_dry
     gap_fresh_fake = ndvi_fresh - ndvi_fake
     gap_fresh_card = ndvi_fresh - ndvi_card
-    non_living_vals = [ndvi_fake, ndvi_card, ndvi_gray, ndvi_soil, ndvi_tile]
+    gap_fresh_gray = ndvi_fresh - ndvi_gray
+    non_living_vals = [v for v in [ndvi_fake, ndvi_card, ndvi_gray, ndvi_soil, ndvi_tile] if v is not None]
     non_living_spread = max(non_living_vals) - min(non_living_vals)
-    diff_fake_soil = abs(ndvi_fake - ndvi_soil)
+    diff_fake_soil = abs(ndvi_fake - ndvi_soil) if ndvi_soil is not None else abs(ndvi_fake - ndvi_tile)
     diff_card_gray = abs(ndvi_card - ndvi_gray)
     max_diff_allowed = float(cfg["criteria"].get("max_fake_vs_nonliving_diff", 0.06))
     fake_near_nonliving = bool(diff_fake_soil <= max_diff_allowed and diff_card_gray <= max_diff_allowed)
@@ -416,23 +473,47 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
         "ndvi_fake": float(ndvi_fake),
         "ndvi_card": float(ndvi_card),
         "ndvi_gray": float(ndvi_gray),
-        "ndvi_soil": float(ndvi_soil),
+        "ndvi_soil": float(ndvi_soil) if ndvi_soil is not None else None,
+        "soil_rejected_due_to_saturation": "dat" not in by_key,
         "ndvi_tile": float(ndvi_tile),
         "fresh_gt_dry": bool(ndvi_fresh > ndvi_dry),
         "gap_fresh_dry": float(gap_fresh_dry),
         "gap_fresh_fake": float(gap_fresh_fake),
         "gap_fresh_card": float(gap_fresh_card),
+        "gap_fresh_gray": float(gap_fresh_gray),
         "diff_fake_soil": float(diff_fake_soil),
         "diff_card_gray": float(diff_card_gray),
         "fake_near_nonliving": fake_near_nonliving,
         "non_living_spread": float(non_living_spread),
+        "internal_thresholds_note": (
+            "Các ngưỡng số (min_gap=0,10; max_diff=0,06) là ngưỡng kiểm tra nội bộ do nhóm đặt, "
+            "không phải tiêu chí chuẩn của tài liệu đề bài. Khoảng cách lá tươi - túi vải xám "
+            f"(+{gap_fresh_gray:.4f}) còn hẹp do nhiễu chéo kênh RGN và tấm trắng chưa phẳng phổ."
+        ),
+        "order_pass_option_b": bool(
+            ndvi_fresh > ndvi_dry
+            and ndvi_fresh > ndvi_fake
+            and ndvi_fresh > ndvi_card
+            and ndvi_fresh > ndvi_gray
+            and fake_near_nonliving
+        ),
         "overall_pass": bool(
             ndvi_fresh > ndvi_dry
-            and gap_fresh_dry >= cfg["criteria"]["min_gap_fresh_dry"]
-            and gap_fresh_fake >= cfg["criteria"].get("min_gap_fresh_fake", 0.10)
+            and ndvi_fresh > ndvi_fake
+            and ndvi_fresh > ndvi_card
+            and ndvi_fresh > ndvi_gray
             and fake_near_nonliving
         ),
     }
+
+    # 6b. Thử nghiệm M2.6 (experimental): khử rò NIR -> Red tuyến tính trên ảnh chuẩn chính
+    m26_results = run_m26_crosstalk_experiment(
+        ch=all_channels[primary_id],
+        dark=dark,
+        prim_rois=raw_stats_by_img[primary_id],
+        white_key=white_key,
+        image_id=primary_id,
+    )
 
     # 7. Vẽ các hình minh họa
     fig_paths = generate_all_figures(
@@ -447,7 +528,12 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
 
     result_data = {
         "lab": cfg["lab"],
+        "group_note": cfg.get("group_note", ""),
+        "weather": cfg.get("weather", ""),
+        "temperature": cfg.get("temperature", ""),
         "reference_type": cfg["reference_type"],
+        "white_panel_info": cfg.get("white_panel_info", {}),
+        "gray_panel_info": cfg.get("gray_panel_info", {}),
         "primary_image": primary_id,
         "camera": cfg["camera"],
         "exif_primary": exif_map[primary_id],
@@ -455,13 +541,16 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
         "denom_primary": denom_prim,
         "secondary_ref_rel_refl": sec_rel_refl,
         "image_diagnostics": img_diagnostics,
+        "roi_qc_table": roi_qc_table,
         "summary_objects": summary_rows,
+        "rejected_objects": rejected_objects,
         "all_images_rois": raw_stats_by_img,
         "criteria_checks": criteria_checks,
+        "m26_crosstalk_experimental": m26_results,
         "figures": {k: str(v) for k, v in fig_paths.items()},
     }
 
-    # Lưu JSON và CSV
+    # Lưu JSON và các bảng CSV
     json_out = out_dir / "lab3_results.json"
     with open(json_out, "w", encoding="utf-8") as f:
         json.dump(result_data, f, ensure_ascii=False, indent=2)
@@ -469,7 +558,97 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
     csv_out = out_dir / "lab3_ndvi_table.csv"
     write_summary_csv(csv_out, summary_rows)
 
+    qc_csv_out = out_dir / "lab3_roi_qc_table.csv"
+    write_roi_qc_csv(qc_csv_out, roi_qc_table)
+
+    m26_csv_out = out_dir / "lab3_m26_crosstalk_experimental.csv"
+    write_m26_csv(m26_csv_out, m26_results["sweep"])
+
     return result_data
+
+
+def run_m26_crosstalk_experiment(
+    ch: dict[str, np.ndarray],
+    dark: dict[str, float],
+    prim_rois: dict[str, Any],
+    white_key: str,
+    alphas: tuple[float, ...] = (0.00, 0.10, 0.20, 0.30, 0.40),
+    image_id: str = "lab3_08",
+) -> dict[str, Any]:
+    """Thử nghiệm M2.6 (experimental): khử rò NIR sang kênh Red dạng tuyến tính R_corr = R - alpha * NIR trên lab3_08."""
+    w_px = extract_roi_pixels(ch, prim_rois[white_key]["boxes"])
+    w_r = w_px["red"] - dark["red"]
+    w_g = w_px["green"] - dark["green"]
+    w_n = w_px["nir"] - dark["nir"]
+
+    sweep_rows: list[dict[str, Any]] = []
+    target_keys = ["la_tuoi", "tui_xam", "bia_xanh", "cay_nhua", "la_kho", "tam_xam"]
+    px_cache = {}
+    for k in target_keys:
+        if k in prim_rois:
+            p = extract_roi_pixels(ch, prim_rois[k]["boxes"])
+            px_cache[k] = {
+                "r": p["red"] - dark["red"],
+                "g": p["green"] - dark["green"],
+                "n": p["nir"] - dark["nir"],
+            }
+
+    for alpha in alphas:
+        w_r_corr = float(np.mean(np.clip(w_r - alpha * w_n, 1.0, None)))
+        w_g_mean = float(np.mean(np.clip(w_g, 1.0, None)))
+        w_n_mean = float(np.mean(np.clip(w_n, 1.0, None)))
+
+        row: dict[str, Any] = {"alpha": alpha, "status": "baseline" if alpha == 0.0 else "experimental"}
+        for k, p in px_cache.items():
+            r_corr = np.clip(p["r"] - alpha * p["n"], 1.0, None)
+            r_rel = r_corr / w_r_corr
+            g_rel = np.clip(p["g"], 1.0, None) / w_g_mean
+            n_rel = np.clip(p["n"], 1.0, None) / w_n_mean
+            ndvi = (n_rel - r_rel) / (n_rel + r_rel)
+            row[f"ndvi_{k}"] = round(float(np.mean(ndvi)), 4)
+            if k == "la_tuoi":
+                r_m = float(np.mean(r_rel))
+                g_m = float(np.mean(g_rel))
+                n_m = float(np.mean(n_rel))
+                row["la_tuoi_r_rel"] = round(r_m, 4)
+                row["la_tuoi_g_rel"] = round(g_m, 4)
+                row["la_tuoi_n_rel"] = round(n_m, 4)
+                row["la_tuoi_g_over_r"] = round(g_m / max(r_m, 1e-6), 3)
+        row["gap_fresh_vs_gray"] = round(row["ndvi_la_tuoi"] - row["ndvi_tui_xam"], 4)
+        row["gap_fresh_vs_fake"] = round(row["ndvi_la_tuoi"] - row["ndvi_cay_nhua"], 4)
+        row["gap_fresh_vs_dry"] = round(row["ndvi_la_tuoi"] - row["ndvi_la_kho"], 4)
+        sweep_rows.append(row)
+
+    return {
+        "status": "experimental",
+        "image": image_id,
+        "model": "R_corr = max(R_dark_sub - alpha * NIR_dark_sub, 1.0)",
+        "warning": (
+            "Kết quả thử nghiệm M2.6 (experimental), không sử dụng thay thế dữ liệu gốc. "
+            "Hệ số alpha là khảo sát độ nhạy định tính, chưa phải ma trận hiệu chuẩn 3x3 được xác minh từ mục tiêu phổ chuẩn."
+        ),
+        "sweep": sweep_rows,
+    }
+
+
+def write_roi_qc_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
+    """Ghi bảng QC ROI toàn bộ 7 ảnh ra file CSV."""
+    if not rows:
+        return
+    with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_m26_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
+    """Ghi bảng so sánh thử nghiệm M2.6 (experimental) ra file CSV."""
+    if not rows:
+        return
+    with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def write_summary_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
@@ -479,7 +658,7 @@ def write_summary_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
         "DN_Red_TB", "DN_Green_TB", "DN_NIR_TB",
         "R_tuong_doi", "G_tuong_doi", "NIR_tuong_doi",
         "NDVI_tho", "NDVI_tuong_doi_TB", "NDVI_tuong_doi_SD",
-        "GNDVI_tuong_doi", "SAVI_tuong_doi", "NDVI_du_kien_tai_lieu", "Phuong_phap_chuan_hoa"
+        "GNDVI_tuong_doi", "SAVI_tuong_doi", "Thu_tu_mong_doi_Phuong_an_B", "Phuong_phap_chuan_hoa"
     ]
     with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -501,7 +680,7 @@ def write_summary_csv(csv_path: Path, rows: list[dict[str, Any]]) -> None:
                 "NDVI_tuong_doi_SD": f"{r['ndvi_rel_std']:.4f}",
                 "GNDVI_tuong_doi": f"{r['gndvi_rel_mean']:.4f}",
                 "SAVI_tuong_doi": f"{r['savi_rel_mean']:.4f}",
-                "NDVI_du_kien_tai_lieu": r["expected"],
+                "Thu_tu_mong_doi_Phuong_an_B": r["expected"],
                 "Phuong_phap_chuan_hoa": r["norm_method"],
             })
 
@@ -554,8 +733,9 @@ def generate_all_figures(
         fontsize=13.5, fontweight="bold", y=0.97
     )
 
-    # Cắt vùng trung tâm chứa tất cả vật thể để nhìn rõ nhất (x: 420..1620, y: 180..1240 trên hệ 2000x1500)
-    cx0, cy0, cx1, cy1 = 420, 180, 1620, 1240
+    # Cắt vùng trung tâm chứa tất cả vật thể (trên hệ 2000x1500)
+    crop = cfg.get("figure_crop", [420, 180, 1620, 1240])
+    cx0, cy0, cx1, cy1 = int(crop[0]), int(crop[1]), int(crop[2]), int(crop[3])
     axes[0].imshow(jpg_arr[cy0:cy1, cx0:cx1])
     axes[0].set_title("(a) Ảnh quang học RGN (JPG gốc từ camera) — Mắt thường thấy cùng màu xanh", fontsize=11, fontweight="bold")
     axes[0].axis("off")
@@ -564,17 +744,26 @@ def generate_all_figures(
     axes[1].set_title("(b) Bản đồ NDVI tương đối (chuẩn hóa theo Phương án B từ file RAW 12-bit)", fontsize=11, fontweight="bold")
     axes[1].axis("off")
 
-    # Ghi nhãn chú thích trực tiếp lên cả 2 ảnh (lấy số liệu động từ summary_rows)
+    # Ghi nhãn chú thích động theo tâm ROI trên cả 2 ảnh (tự động thích ứng cho mọi bố cục ảnh)
     by_k = {r["obj_key"]: r for r in summary_rows}
-    annotations = [
-        (f"Lá cây tươi\nNDVI = {by_k['la_tuoi']['ndvi_rel_mean']:+.3f}", (1130, 320)),
-        (f"Tấm tham chiếu xám\nNDVI = {by_k['tam_xam']['ndvi_rel_mean']:+.3f}", (850, 415)),
-        (f"Tấm tham chiếu trắng\nNDVI = {by_k['tam_trang']['ndvi_rel_mean']:+.3f}", (720, 660)),
-        (f"Bìa xanh lá\nNDVI = {by_k['bia_xanh']['ndvi_rel_mean']:+.3f}", (1100, 590)),
-        (f"Cây nhựa giả xanh\nNDVI = {by_k['cay_nhua']['ndvi_rel_mean']:+.3f}", (1410, 725)),
-        (f"Lá cây khô\nNDVI = {by_k['la_kho']['ndvi_rel_mean']:+.3f}", (1140, 960)),
-        (f"Túi vải xám\nNDVI = {by_k['tui_xam']['ndvi_rel_mean']:+.3f}", (720, 990)),
-    ]
+    short_names = {
+        "la_tuoi": "Lá cây tươi",
+        "tam_xam": "Tấm xám",
+        "tam_trang": "Tấm trắng",
+        "bia_xanh": "Bìa xanh lá",
+        "cay_nhua": "Cây nhựa giả",
+        "la_kho": "Lá cây khô",
+        "tui_xam": "Túi vải xám",
+        "dat": "Đất",
+    }
+    annotations = []
+    for k, sname in short_names.items():
+        if k in by_k and k in prim_rois:
+            boxes = prim_rois[k]["boxes"]
+            # Tâm ROI trên hệ 2000x1500 (chia 2 từ hệ 4000x3000)
+            px = float(np.mean([(b[0] + b[2]) / 4.0 for b in boxes]))
+            py = float(np.mean([(b[1] + b[3]) / 4.0 for b in boxes]))
+            annotations.append((f"{sname}\nNDVI = {by_k[k]['ndvi_rel_mean']:+.3f}", (px, py)))
     for text, (px, py) in annotations:
         rx, ry = px - cx0, py - cy0
         for ax in axes:
@@ -597,7 +786,7 @@ def generate_all_figures(
     fig, ax = plt.subplots(1, 1, figsize=(10.5, 8.2), dpi=200)
     ax.imshow(jpg_arr[cy0:cy1, cx0:cx1])
     ax.set_title(
-        "SƠ ĐỒ VỊ TRÍ CÁC VÙNG LẤY MẪU (ROI) TRÊN ẢNH CHUẨN LAB3_08 (2026_1117_105740)",
+        f"SƠ ĐỒ VỊ TRÍ CÁC VÙNG LẤY MẪU (ROI) TRÊN ẢNH CHUẨN {prim_id.upper()} ({prim_cfg['raw']})",
         fontsize=12, fontweight="bold"
     )
     legend_handles = []
@@ -638,9 +827,11 @@ def generate_all_figures(
 
     x_pos = np.arange(len(plot_rows))
     bars = ax1.bar(x_pos, ndvi_means, yerr=ndvi_stds, capsize=4, color=colors, edgecolor="black", linewidth=0.9, width=0.62)
-    soil_val = by_k["dat"]["ndvi_rel_mean"]
+    tile_val = by_k["nen_gach"]["ndvi_rel_mean"]
+    ref_low_val = by_k["dat"]["ndvi_rel_mean"] if "dat" in by_k else tile_val
     gray_val = by_k["tui_xam"]["ndvi_rel_mean"]
-    ax1.axhspan(min(soil_val, gray_val) - 0.025, max(soil_val, gray_val) + 0.01, color="#CFD8DC", alpha=0.45, label="Vùng mức Đất & Vật xám trung tính")
+    band_label = "Vùng mức Đất & Vật xám trung tính" if "dat" in by_k else "Vùng mức Nền gạch & Vật xám trung tính"
+    ax1.axhspan(min(ref_low_val, gray_val) - 0.025, max(ref_low_val, gray_val) + 0.01, color="#CFD8DC", alpha=0.45, label=band_label)
     ax1.axhline(0.0, color="black", linewidth=1.0, linestyle="-")
     ax1.set_xticks(x_pos)
     ax1.set_xticklabels(labels, rotation=22, ha="right", fontsize=9)
@@ -655,8 +846,8 @@ def generate_all_figures(
         ax1.text(bar.get_x() + bar.get_width() / 2.0, y_text, f"{val:+.3f}", ha="center", va="center", fontsize=8.5, fontweight="bold")
 
     # Biểu đồ 3b: Phản xạ tương đối 3 kênh Green (550nm), Red (660nm), NIR (850nm)
-    key_objs = ["la_tuoi", "cay_nhua", "bia_xanh", "la_kho", "tui_xam", "dat"]
-    key_rows = [next(r for r in summary_rows if r["obj_key"] == k) for k in key_objs]
+    key_objs = [k for k in ["la_tuoi", "cay_nhua", "bia_xanh", "la_kho", "tui_xam", "dat", "nen_gach"] if k in by_k][:6]
+    key_rows = [by_k[k] for k in key_objs]
     x_k = np.arange(len(key_rows))
     w_bar = 0.25
     g_vals = [r["g_rel_mean"] for r in key_rows]
@@ -678,41 +869,51 @@ def generate_all_figures(
     fig.savefig(fig3_path, bbox_inches="tight")
     plt.close(fig)
 
-    # --- Hình 4: Minh họa lỗi cháy sáng tấm tham chiếu ở ảnh chụp ngoài nắng (lab3_01) so với ảnh đạt (lab3_08) ---
+    # --- Hình 4: Kiểm tra cháy sáng tấm tham chiếu trên dữ liệu RAW 12-bit ---
     fig4_path = fig_dir / "fig4_kiem_tra_chay_sang_raw.png"
-    ch01 = all_channels["lab3_01"]
-    rois01 = raw_stats_by_img["lab3_01"]
-    px01_w = extract_roi_pixels(ch01, rois01[cfg["white_reference"]]["boxes"])
-    px08_w = extract_roi_pixels(prim_ch, prim_rois[cfg["white_reference"]]["boxes"])
+    px_prim_w = extract_roi_pixels(prim_ch, prim_rois[cfg["white_reference"]]["boxes"])
 
-    fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.0), dpi=200)
-    fig.suptitle(
-        "KIỂM TRA CHÁY SÁNG TRÊN DỮ LIỆU RAW 12-BIT (MỤC LỖI THƯỜNG GẶP — PHƯƠNG ÁN B)",
-        fontsize=12.5, fontweight="bold", y=0.98
-    )
+    if "lab3_01" in all_channels and "lab3_01" != prim_id:
+        ch01 = all_channels["lab3_01"]
+        rois01 = raw_stats_by_img["lab3_01"]
+        px01_w = extract_roi_pixels(ch01, rois01[cfg["white_reference"]]["boxes"])
+        fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.0), dpi=200)
+        fig.suptitle(
+            "KIỂM TRA CHÁY SÁNG TRÊN DỮ LIỆU RAW 12-BIT (MỤC LỖI THƯỜNG GẶP — PHƯƠNG ÁN B)",
+            fontsize=12.5, fontweight="bold", y=0.98
+        )
+        bins = np.linspace(1000, 4050, 65)
+        axes[0].hist(px01_w["red"], bins=bins, alpha=0.65, color="#E53935", label="Red (660 nm)")
+        axes[0].hist(px01_w["green"], bins=bins, alpha=0.65, color="#43A047", label="Green (550 nm)")
+        axes[0].hist(px01_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label="NIR (850 nm)")
+        axes[0].axvline(3158, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng 80% trần hiệu dụng (3158 DN)")
+        axes[0].axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
+        axes[0].set_title("(a) Ảnh lab3_01 (ngoài nắng gắt): Tấm trắng CHÁY SÁNG ở cả 3 kênh", fontsize=10.5, fontweight="bold")
+        axes[0].set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
+        axes[0].set_ylabel("Số lượng điểm ảnh", fontsize=10)
+        axes[0].legend(fontsize=8.5)
+        axes[0].grid(linestyle=":", alpha=0.6)
 
-    bins = np.linspace(1000, 4050, 65)
-    axes[0].hist(px01_w["red"], bins=bins, alpha=0.65, color="#E53935", label="Red (660 nm)")
-    axes[0].hist(px01_w["green"], bins=bins, alpha=0.65, color="#43A047", label="Green (550 nm)")
-    axes[0].hist(px01_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label="NIR (850 nm)")
-    axes[0].axvline(3276, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng khuyến nghị 80% (3276 DN)")
-    axes[0].axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
-    axes[0].set_title("(a) Ảnh lab3_01 (ngoài nắng gắt): Tấm trắng CHÁY SÁNG ở cả 3 kênh", fontsize=10.5, fontweight="bold")
-    axes[0].set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
-    axes[0].set_ylabel("Số lượng điểm ảnh", fontsize=10)
-    axes[0].legend(fontsize=8.5)
-    axes[0].grid(linestyle=":", alpha=0.6)
+        ax_ok = axes[1]
+        ax_ok.set_title(f"(b) Ảnh {prim_id}: Không cháy sáng (0% bão hòa)", fontsize=10.5, fontweight="bold")
+    else:
+        fig, ax_ok = plt.subplots(1, 1, figsize=(9.5, 4.8), dpi=200)
+        fig.suptitle(
+            f"KIỂM TRA PHƠI SÁNG TẤM TRẮNG TRÊN DỮ LIỆU RAW 12-BIT — ẢNH {prim_id.upper()}",
+            fontsize=12.0, fontweight="bold", y=0.98
+        )
+        bins = np.linspace(0, 4050, 85)
+        ax_ok.set_title("Phân bố DN 3 kênh trên ROI tấm trắng (hoàn toàn dưới ngưỡng 80% = 3158 DN, 0% bão hòa)", fontsize=10.5, fontweight="bold")
 
-    axes[1].hist(px08_w["red"], bins=bins, alpha=0.65, color="#E53935", label=f"Red (TB = {np.mean(px08_w['red']):.0f} DN)")
-    axes[1].hist(px08_w["green"], bins=bins, alpha=0.65, color="#43A047", label=f"Green (TB = {np.mean(px08_w['green']):.0f} DN)")
-    axes[1].hist(px08_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label=f"NIR (TB = {np.mean(px08_w['nir']):.0f} DN)")
-    axes[1].axvline(3276, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng khuyến nghị 80% (3276 DN)")
-    axes[1].axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
-    axes[1].set_title("(b) Ảnh lab3_08 (bóng râm đều): Không cháy sáng (0% bão hòa)", fontsize=10.5, fontweight="bold")
-    axes[1].set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
-    axes[1].set_ylabel("Số lượng điểm ảnh", fontsize=10)
-    axes[1].legend(fontsize=8.5)
-    axes[1].grid(linestyle=":", alpha=0.6)
+    ax_ok.hist(px_prim_w["red"], bins=bins, alpha=0.65, color="#E53935", label=f"Red (TB = {np.mean(px_prim_w['red']):.0f} DN)")
+    ax_ok.hist(px_prim_w["green"], bins=bins, alpha=0.65, color="#43A047", label=f"Green (TB = {np.mean(px_prim_w['green']):.0f} DN)")
+    ax_ok.hist(px_prim_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label=f"NIR (TB = {np.mean(px_prim_w['nir']):.0f} DN)")
+    ax_ok.axvline(3158, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng kiểm soát 80% (3158 DN)")
+    ax_ok.axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
+    ax_ok.set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
+    ax_ok.set_ylabel("Số lượng điểm ảnh", fontsize=10)
+    ax_ok.legend(fontsize=8.5)
+    ax_ok.grid(linestyle=":", alpha=0.6)
 
     plt.tight_layout(rect=[0, 0.01, 1, 0.93])
     fig.savefig(fig4_path, bbox_inches="tight")

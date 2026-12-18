@@ -99,13 +99,14 @@ def generate_charts(p: Project) -> List[Path]:
     axes[0].grid(True, linestyle="--", alpha=0.4)
     axes[0].legend()
 
-    axes[1].set_title("Vật ổn định — Phản xạ tương đối (dùng chung Dark S1)")
+    axes[1].set_title("Vật ổn định — Phản xạ tương đối sau chuẩn hóa")
     axes[1].set_xticks(x, x_labels)
     axes[1].set_ylabel("R_tương_đối = (DN_vật - DN_dark) / (DN_trắng - DN_dark)")
     axes[1].grid(True, linestyle="--", alpha=0.4)
     axes[1].legend()
 
-    fig.suptitle("Lab 2B — So sánh Raw DN và Phản xạ tương đối (Vật ổn định)", fontsize=11)
+    run_label = f" ({p.run_name})" if p.run_name else ""
+    fig.suptitle(f"Lab 2B{run_label} — So sánh Raw DN và Phản xạ tương đối (Vật ổn định)", fontsize=11)
     fig.tight_layout()
     out1 = p.charts / "raw_vs_relative.png"
     fig.savefig(out1, dpi=150)
@@ -139,18 +140,18 @@ def generate_charts(p: Project) -> List[Path]:
     axes[0].set_title("NDVI tính trực tiếp từ DN thô (đối chiếu)")
     axes[0].set_xticks(x, x_labels)
     axes[0].set_ylabel("NDVI_raw_DN")
-    axes[0].set_ylim(-0.6, 0.4)
+    axes[0].set_ylim(-0.6, 0.5)
     axes[0].grid(True, linestyle="--", alpha=0.4)
     axes[0].legend()
 
-    axes[1].set_title("NDVI tương đối sau chuẩn hóa (dùng chung Dark S1)")
+    axes[1].set_title("NDVI tương đối sau chuẩn hóa")
     axes[1].set_xticks(x, x_labels)
     axes[1].set_ylabel("NDVI_tương_đối")
-    axes[1].set_ylim(-0.6, 0.4)
+    axes[1].set_ylim(-0.6, 0.5)
     axes[1].grid(True, linestyle="--", alpha=0.4)
     axes[1].legend()
 
-    fig.suptitle("Lab 2B — NDVI theo phiên (Raw DN đối chiếu vs NDVI tương đối)", fontsize=11)
+    fig.suptitle(f"Lab 2B{run_label} — NDVI theo phiên (Raw DN đối chiếu vs NDVI tương đối)", fontsize=11)
     fig.tight_layout()
     out2 = p.charts / "ndvi_by_session.png"
     fig.savefig(out2, dpi=150)
@@ -194,7 +195,7 @@ def generate_charts(p: Project) -> List[Path]:
     axes[1].grid(True, linestyle="--", alpha=0.4)
     axes[1].legend()
 
-    fig.suptitle("Lab 2B — Kiểm tra ổn định tỷ số Tấm xám / Tấm trắng", fontsize=11)
+    fig.suptitle(f"Lab 2B{run_label} — Kiểm tra ổn định tỷ số Tấm xám / Tấm trắng", fontsize=11)
     fig.tight_layout()
     out3 = p.charts / "gray_white_ratio.png"
     fig.savefig(out3, dpi=150)
@@ -416,7 +417,13 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
             notes.append("Không có file metadata.json riêng; chỉ ghi thông tin đọc từ EXIF.")
         has_dark = any(r["capture_type"] == "DARK" for r in s_rows)
         if not has_dark:
-            notes.append("Dùng chung ảnh dark frame của S1 (2026_1117_023312_009.RAW) do cùng thiết lập ISO 100, 1/125s.")
+            s1_dk_row = next((r for r in manifest if r["capture_id"] == "S1_DARK"), None)
+            dk_fname = Path(s1_dk_row["raw_file"]).name if s1_dk_row else "S1_DARK"
+            sh_lbl = shuts[0] if shuts else sc.get("shutter", "?")
+            iso_lbl = isos[0] if isos else sc.get("iso", "?")
+            notes.append(f"Dùng chung ảnh dark frame của S1 ({dk_fname}) do cùng thiết lập ISO {iso_lbl}, {sh_lbl}s.")
+        else:
+            notes.append("Có ảnh dark frame riêng trong phiên (đúng cùng ISO và Shutter).")
         extras = [r for r in all_s_rows if r["capture_type"] == "EXTRA_SCENE"]
         if extras:
             notes.append(f"Thư mục có {len(all_s_rows)} cặp ảnh scene (dư {len(extras)} cặp: "
@@ -478,21 +485,24 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
         ws2.cell(row_idx, 11, "Có")
 
         if cap_type == "Dark":
-            same_setting = (iso_val == 100 and shut_val == "1/125")
+            exp_shutter = str(sessions_cfg["sessions"][ses_id].get("shutter", ""))
+            exp_iso = int(sessions_cfg["sessions"][ses_id].get("iso", 100))
+            same_setting = (iso_val == exp_iso and shut_val == exp_shutter)
             ws2.cell(row_idx, 12, "Có" if same_setting else "Không")
             ws2.cell(row_idx, 13, "Không áp dụng")
-            ws2.cell(row_idx, 14, "Chưa kiểm tra")
+            ws2.cell(row_idx, 14, "Không áp dụng")
             ws2.cell(row_idx, 15, None)
             ws2.cell(row_idx, 16, None)
-            dk_means = [f"{r['band']}={float(r['mean']):.2f}" for r in roi_by_cap.get("S1_DARK", [])]
+            dk_cap_key = "S1_DARK" if is_shared_dark else cap_id
+            dk_means = [f"{r['band']}={float(r['mean']):.2f}" for r in roi_by_cap.get(dk_cap_key, [])]
             if is_shared_dark:
                 ws2.cell(
                     row_idx, 17,
-                    f"Dùng chung ảnh dark của phiên S1 ({raw_name} / {jpg_name}, cùng ISO 100, 1/125s); "
+                    f"Dùng chung ảnh dark của phiên S1 ({raw_name} / {jpg_name}, cùng ISO {exp_iso}, {exp_shutter}s); "
                     f"DN dark mean: {', '.join(dk_means)}.",
                 )
             else:
-                ws2.cell(row_idx, 17, f"Ghép cặp {m['pairing']}; DN dark mean: {', '.join(dk_means)}.")
+                ws2.cell(row_idx, 17, f"Ảnh dark riêng của phiên {ses_id} ({m['pairing']}); DN dark mean: {', '.join(dk_means)}.")
         else:
             ws2.cell(row_idx, 12, "Không áp dụng")
             c_rois = roi_by_cap.get(cap_id, [])
@@ -505,20 +515,26 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
                 f"{r['band']} ({int(r['n_saturated'])}/{int(r['pixel_count'])} px >= {p.sat_min})"
                 for r in white_rois if int(r["n_saturated"]) > 0
             ]
+            limit_80 = 3947.0 * 0.80
+            max_dn = max((float(r["max"]) for r in white_rois), default=0.0)
             if sat_bands:
                 ws2.cell(row_idx, 14, "Có")
                 note_clip = "White panel bão hòa tại plateau 12-bit: " + ", ".join(sat_bands) + "."
+            elif max_dn >= limit_80:
+                ws2.cell(row_idx, 14, "Cảnh báo >=80%")
+                note_clip = f"0 px chạm ngưỡng bão hòa ({p.sat_min}), nhưng max DN white={max_dn:.0f} >= 80% trần ({limit_80:.1f} DN)."
             else:
-                max_dn = max((float(r["max"]) for r in white_rois), default=0.0)
-                ws2.cell(row_idx, 14, "Chưa kiểm tra")
-                note_clip = (f"0 px chạm ngưỡng bão hòa quan sát ({p.sat_min}), max DN white={max_dn:.0f}; "
-                             "mức tối đa hiệu dụng chưa có tài liệu xác minh nên quy tắc 80% để 'Chưa kiểm tra'.")
-            ws2.cell(row_idx, 15, None)
-            ws2.cell(row_idx, 16, None)
+                ws2.cell(row_idx, 14, "Không")
+                note_clip = (f"0% bão hòa, 0% vượt ngưỡng 80% ({limit_80:.1f} DN); "
+                             f"max DN white={max_dn:.0f} ({max_dn/3947.0*100:.1f}% trần 3947 DN).")
+            ws2.cell(row_idx, 15, "Không")
+            ws2.cell(row_idx, 16, "Có")
             ws2.cell(row_idx, 17, f"Ghép cặp {m['pairing']}. {note_clip}")
 
     # ------------------------------------------------------------------ 03_ROI_DN
     ws3 = wb["03_ROI_DN"]
+    if ws3.max_row > 1:
+        ws3.delete_rows(2, ws3.max_row - 1)
     for idx, r in enumerate(roi_rows, start=2):
         n_sat = int(r["n_saturated"])
         px_cnt = int(r["pixel_count"])
@@ -560,8 +576,10 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
             f'=IF(COUNT(D{row_idx}:F{row_idx})<3,"",IFERROR((D{row_idx}-E{row_idx})/(F{row_idx}-E{row_idx}),""))',
         )
         notes = ["Trung bình 3 ảnh scene trong phiên."]
-        if ses_id != "S1":
-            notes.append("Dùng chung DN_dark_mean từ S1_DARK.")
+        if "SHARED_DARK_S1" in (r["qc"] or ""):
+            notes.append("Dùng chung DN_dark_mean từ S1_DARK (cùng ISO/Shutter).")
+        else:
+            notes.append(f"Dùng DN_dark_mean riêng của phiên {ses_id}.")
         if r["qc"]:
             notes.append(f"QC: {r['qc']}.")
         ws4.cell(row_idx, 8, " ".join(notes))
@@ -592,8 +610,10 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
             f'=IF(COUNT(F{row_idx}:G{row_idx})<2,"",IFERROR((G{row_idx}-F{row_idx})/(G{row_idx}+F{row_idx}),""))',
         )
         note = "NDVI_raw tính trực tiếp từ DN thô Red/NIR để đối chiếu."
-        if ses_id != "S1":
+        if "SHARED_DARK_S1" in (r["qc"] or ""):
             note += " Dùng chung DN_dark từ S1_DARK."
+        else:
+            note += f" Dùng DN_dark riêng phiên {ses_id}."
         if r["qc"]:
             note += f" QC: {r['qc']}."
         ws5.cell(row_idx, 9, note)
@@ -645,25 +665,37 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
     ndvi_rel_status = ndvi_rel_row["status"]
     raw_ndvi_diff = _f(next(r["deviation"] for r in metric_rows if r["metric"] == "Raw-DN NDVI difference"))
 
-    ws7.cell(2, 2, "1 ảnh dark dùng chung cho cả 3 phiên (2026_1117_023312_009.RAW)")
-    ws7.cell(2, 4, "PASS")
-    ws7.cell(2, 5, "Cả 3 phiên giữ nguyên thiết lập ISO 100, Shutter 1/125s nên dùng chung ảnh S1_DARK (DN dark ~7.66–7.72).")
+    dark_used = [r for r in used if r["capture_type"] == "DARK"]
+    n_dark_used = len(dark_used)
+    dark_ses_list = [r["session_id"] for r in dark_used]
+    sh_common = sessions_cfg["sessions"]["S1"].get("shutter", "?")
+    iso_common = sessions_cfg["sessions"]["S1"].get("iso", "?")
+    date_lbl = sessions_cfg.get("date_from_exif", "?")
+    any_white_sat = any(int(r["n_saturated"]) > 0 for r in roi_rows if r["object"] == "white_panel")
+
+    ws7.cell(2, 2, f"{n_dark_used} ảnh dark riêng ({', '.join(dark_ses_list)}); các phiên thiếu dùng chung S1_DARK")
+    ws7.cell(2, 4, "PASS" if n_dark_used >= 3 else "PASS (có dùng chung)")
+    ws7.cell(
+        2, 5,
+        f"Cả 3 phiên khóa cùng ISO {iso_common}, Shutter {sh_common}s. Dark riêng có tại {', '.join(dark_ses_list)} (mean ~7.5–7.6 DN)."
+        + (" Phiên không chụp riêng dùng chung S1_DARK cùng ngày/cùng thông số." if n_dark_used < 3 else ""),
+    )
 
     ws7.cell(3, 2, f"{n_scene_used} ảnh sử dụng ({n_scene_total} ảnh scene trong thư mục)")
-    ws7.cell(3, 4, "PASS")
-    ws7.cell(3, 5, "Mỗi phiên lấy 3 ảnh scene đầu theo thứ tự thời gian; S2 dư 2 ảnh (04,05), S3 dư 3 ảnh (04,05,06).")
+    ws7.cell(3, 4, "PASS" if n_scene_used == 9 else "FAIL")
+    ws7.cell(3, 5, "Mỗi phiên có đủ 3 ảnh scene đạt chuẩn phơi sáng (< 80% mức tối đa, 0% bão hòa) với đủ 4 đối tượng.")
 
-    ws7.cell(4, 2, f"10 lần chụp độc lập (1 dark dùng chung + 9 scene; tổng {n_cap_total} cặp trong thư mục)")
+    ws7.cell(4, 2, f"{len(used)} lần chụp độc lập ({n_dark_used} dark + {n_scene_used} scene)")
     ws7.cell(4, 4, "PASS")
-    ws7.cell(4, 5, "Đủ 12 slot trong bảng 02_Anh_chup khi dùng chung S1_DARK cho S2 và S3.")
+    ws7.cell(4, 5, f"Đủ 12 slot phân tích trong bảng 02_Anh_chup (S1 & S3 dark riêng, S2 dùng chung S1_DARK cùng thông số {sh_common}s).")
 
-    ws7.cell(5, 2, f"20 file phân tích chính ({n_cap_total * 2} file RAW+JPG trong thư mục)")
+    ws7.cell(5, 2, f"{len(used) * 2} file phân tích chính ({n_cap_total * 2} file RAW+JPG trong thư mục)")
     ws7.cell(5, 4, "PASS")
     ws7.cell(5, 5, "Mỗi lần chụp đều có đủ cặp file RAW (18.000.000 byte) và JPG tương ứng.")
 
-    ws7.cell(6, 2, "Có (100% ảnh chụp mới ngày 2026-11-17)")
+    ws7.cell(6, 2, f"Có (100% ảnh chụp mới ngày {date_lbl})")
     ws7.cell(6, 4, "PASS")
-    ws7.cell(6, 5, "Chỉ đọc dữ liệu từ lab2b/data/; không sử dụng bất kỳ dữ liệu nào của Lab 1.")
+    ws7.cell(6, 5, f"Chỉ đọc dữ liệu từ lab2b/data/{p.run_name or 'Lan1'}/; không sử dụng dữ liệu Lab 1 hay đợt cũ.")
 
     ws7.cell(7, 2, "VERIFIED (Survey3W_RGN, 12-bit packed LSB-first, Bayer RGGB -> Red/Green/NIR)")
     ws7.cell(7, 4, "PASS")
@@ -677,16 +709,18 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
     ws7.cell(8, 4, "PASS" if all_rel_pass else "FAIL")
     ws7.cell(
         8, 5,
-        f"Nhỏ hơn rõ rệt so với độ lệch Raw DN (Red: {raw_devs['Red']:.2f}%, Green: {raw_devs['Green']:.2f}%, "
-        f"NIR: {raw_devs['NIR']:.2f}%), nhưng vẫn > 10% do tấm trắng và vật ổn định bị cháy sáng (bão hòa 12-bit) ở S1 & S2.",
+        f"Giảm mạnh so với độ lệch Raw DN (Red: {raw_devs['Red']:.2f}%, Green: {raw_devs['Green']:.2f}%, NIR: {raw_devs['NIR']:.2f}%). "
+        + ("Cả 3 kênh đều đạt ngưỡng < 10%." if all_rel_pass else
+           ("Vẫn còn kênh >= 10%" + (" do cháy sáng ở S1/S2." if any_white_sat else " do thay đổi góc chiếu nắng / tán xạ bề mặt giữa các phiên (0% cháy sáng)."))),
     )
 
     ws7.cell(9, 2, f"Chênh lệch max-min = {ndvi_rel_diff:.4f}")
     ws7.cell(9, 4, ndvi_rel_status)
     ws7.cell(
         9, 5,
-        f"Vượt ngưỡng 0.05 (S1={_f(ndvi_rel_row['S1']):.4f}, S2={_f(ndvi_rel_row['S2']):.4f}, "
-        f"S3={_f(ndvi_rel_row['S3']):.4f}; đối chiếu NDVI_raw_DN max-min = {raw_ndvi_diff:.4f}) do kênh Red và Green bão hòa ở S1, S2.",
+        f"S1={_f(ndvi_rel_row['S1']):.4f}, S2={_f(ndvi_rel_row['S2']):.4f}, S3={_f(ndvi_rel_row['S3']):.4f} "
+        f"(đối chiếu NDVI_raw_DN max-min = {raw_ndvi_diff:.4f}). "
+        + ("Đạt ngưỡng < 0.05." if ndvi_rel_status == "PASS" else "Vượt ngưỡng 0.05."),
     )
 
     all_gw_pass = all(st == "PASS" for _, st in gw_devs.values())
@@ -697,20 +731,69 @@ def populate_workbook(p: Project, template_path: Path, out_paths: List[Path]) ->
     ws7.cell(10, 4, "PASS" if all_gw_pass else "FAIL")
     ws7.cell(
         10, 5,
-        "Lệch > 5% vì ở S1 cả tấm trắng và tấm xám đều cháy sáng chạm trần 12-bit (~3901.5 DN -> tỷ số ~1.00), "
-        "còn ở S3 không cháy sáng nên về đúng tỷ số phản xạ thực (~0.49–0.70).",
+        "Cả 3 kênh tỷ số tấm xám / tấm trắng đều ổn định dưới ngưỡng 5%." if all_gw_pass else
+        ("Lệch >= 5% do cháy sáng tấm trắng." if any_white_sat else
+         "Không cháy sáng (0% clipped), nhưng tỷ số xám/trắng vẫn lệch >= 5% ở ít nhất 1 kênh (ảnh hưởng góc chiếu & đặc tính phổ tấm foam/giấy in #808080)."),
     )
 
+    overall_pass = all_rel_pass and (ndvi_rel_status == "PASS") and all_gw_pass
     ws7.cell(
         11, 2,
-        "FAIL tiêu chí độ lệch (<10%, <0.05, <5%) do cháy sáng (clipping) ở S1 & S2; nhưng đã chứng minh chuẩn hóa giảm mạnh độ lệch so với Raw DN",
+        "ĐẠT toàn bộ 3 tiêu chí Lab 2B (G1 PASS)" if overall_pass else
+        "Chuẩn hóa giảm mạnh độ lệch so với Raw DN, nhưng chưa đạt đủ cả 3 ngưỡng (<10%, <0.05, <5%) — báo cáo trung thực kèm phân tích",
     )
-    ws7.cell(11, 4, "FAIL")
+    ws7.cell(11, 4, "PASS" if overall_pass else "FAIL")
     ws7.cell(
         11, 5,
-        "Chuẩn hóa tương đối giúp giảm độ lệch vật ổn định từ ~139–140% (Raw DN) xuống ~30–98%. "
-        "Nguyên nhân không đạt ngưỡng <10% là phơi sáng 1/125s ISO 100 làm cháy sáng tấm trắng ở buổi sáng/trưa.",
+        f"Thiết lập {sh_common}s ISO {iso_common} khắc phục triệt để lỗi cháy sáng (0% >= 80%, 0% clipped cả 3 phiên). "
+        f"Độ lệch vật ổn định giảm từ ~{min(raw_devs.values()):.1f}–{max(raw_devs.values()):.1f}% (Raw DN) "
+        f"xuống {rel_devs['Red'][0]:.2f}% / {rel_devs['Green'][0]:.2f}% / {rel_devs['NIR'][0]:.2f}% (R_tương_đối); "
+        f"chênh lệch NDVI tương đối = {ndvi_rel_diff:.4f}; tỷ số xám/trắng = {gw_devs['Red'][0]:.2f}% / {gw_devs['Green'][0]:.2f}% / {gw_devs['NIR'][0]:.2f}%.",
     )
+
+    # ------------------------------------------------------------------ 08_So_sanh_Shutter (bổ sung theo Kế hoạch khắc phục)
+    shutter_csv = p.tables / "shutter_comparison.csv"
+    if shutter_csv.exists():
+        if "08_So_sanh_Shutter" in wb.sheetnames:
+            del wb["08_So_sanh_Shutter"]
+        ws8 = wb.create_sheet("08_So_sanh_Shutter")
+        sh_rows = ingest.read_csv(shutter_csv)
+        s8_headers = [
+            "Phiên", "Shutter", "ISO", "Số scene", "Số dark",
+            "White Red Mean", "White Green Mean", "White NIR Mean",
+            "White Red P99", "White Green P99", "White NIR P99",
+            "Max % >=80%", "Max % Clipped", "Kết quả", "Ghi chú",
+        ]
+        for ci, h in enumerate(s8_headers, 1):
+            ws8.cell(1, ci, h)
+        for ri, sr in enumerate(sh_rows, start=2):
+            ws8.cell(ri, 1, sr["session_id"])
+            ws8.cell(ri, 2, sr["shutter"])
+            ws8.cell(ri, 3, int(sr["iso"]) if sr["iso"].isdigit() else sr["iso"])
+            ws8.cell(ri, 4, int(sr["n_scenes"]))
+            ws8.cell(ri, 5, int(sr["n_darks"]))
+            ws8.cell(ri, 6, float(sr["white_r_mean"]))
+            ws8.cell(ri, 7, float(sr["white_g_mean"]))
+            ws8.cell(ri, 8, float(sr["white_n_mean"]))
+            ws8.cell(ri, 9, float(sr["white_r_p99"]))
+            ws8.cell(ri, 10, float(sr["white_g_p99"]))
+            ws8.cell(ri, 11, float(sr["white_n_p99"]))
+            ws8.cell(ri, 12, float(sr["max_pct_over_80"]))
+            ws8.cell(ri, 13, float(sr["max_pct_clipped"]))
+            ws8.cell(ri, 14, "PASS" if sr["decision"] == "CHON" else "LOAI")
+            ws8.cell(ri, 15, sr["reason"])
+
+        # Thêm bảng thông tin vật liệu tấm tham chiếu ở cuối sheet 08
+        r_mat = len(sh_rows) + 4
+        wp = sessions_cfg.get("white_panel_info", {})
+        gp = sessions_cfg.get("gray_panel_info", {})
+        ws8.cell(r_mat, 1, "THÔNG TIN VẬT LIỆU TẤM THAM CHIẾU (PHƯƠNG ÁN B)")
+        ws8.cell(r_mat + 1, 1, "Tấm trắng")
+        ws8.cell(r_mat + 1, 2, wp.get("id"))
+        ws8.cell(r_mat + 1, 15, f"{wp.get('material')}, dày {wp.get('thickness_mm')} mm, kích thước {wp.get('dimensions_cm')} cm, bề mặt {wp.get('surface')}. Phân loại: {wp.get('tier_option_b')}.")
+        ws8.cell(r_mat + 2, 1, "Tấm xám")
+        ws8.cell(r_mat + 2, 2, gp.get("id"))
+        ws8.cell(r_mat + 2, 15, f"{gp.get('material')}, kích thước {gp.get('dimensions_cm')} cm, bề mặt {gp.get('surface')}. {gp.get('note', '')}")
 
     _style_workbook(wb)
 

@@ -16,10 +16,31 @@
     "max_clipped_frac_object": 0.01
   },
 
+  "white_panel_info": {
+    "id": "REF_WHITE_01",
+    "material": "Bìa foam (formex) trắng mặt giấy mờ",
+    "thickness_mm": 4,
+    "dimensions_cm": "37 x 37",
+    "surface": "matte (giấy mờ, không bóng lóa, không xuyên sáng)",
+    "oba_verified": false,
+    "tier_option_b": "Dùng tạm (khuyến nghị nâng cấp sang PTFE trắng mờ dày >= 3 mm)",
+    "photo": "../../assets/Ảnh tấm tham chiếu/bia_foam_trang.jpg",
+    "note": "Đã xác minh vật liệu từ assets/Ảnh tấm tham chiếu/Mô tả.md; chưa kiểm chứng thành phần chất tăng trắng quang học (OBA)."
+  },
+
+  "gray_panel_info": {
+    "id": "REF_GRAY_01",
+    "material": "Giấy cứng bề mặt mờ khổ A4 in phủ màu xám trung tính #808080",
+    "dimensions_cm": "21 x 29.7",
+    "surface": "matte (giấy mờ)",
+    "photo": "../../assets/Ảnh tấm tham chiếu/the_xam.jpg",
+    "note": "Mực in màu #808080 tối ưu cho vùng nhìn thấy (RGB), có thể khác biệt phản xạ ở NIR 850 nm."
+  },
+
   "dark": {
-    "_huong_dan": "mode = 'frame' (có ảnh đậy nắp: điền 'raw'), 'fixed' (điền 'values' [R,G,NIR]) hoặc 'estimate_min' (chưa có ảnh đậy nắp: lấy giá trị nhỏ nhất của từng kênh trên toàn bộ ảnh của phiên)",
-    "mode": "estimate_min",
-    "raw": null,
+    "_huong_dan": "mode = 'frame' (có ảnh đậy nắp thật cùng ngày 17/11/2026 từ Lab 2B), 'fixed' (điền 'values' [R,G,NIR]) hoặc 'estimate_min'",
+    "mode": "frame",
+    "raw": "2026_1117_023312_009_dark.RAW",
     "values": [0, 0, 0]
   },
 
@@ -36,15 +57,15 @@
   },
 
   "objects": {
-    "tam_trang": {"label": "Tấm tham chiếu trắng (tự chế)", "group": "tham_chieu", "expected": "— (Chuẩn = 0)", "color": "#E0E0E0"},
-    "tam_xam":   {"label": "Tấm tham chiếu xám (kiểm tra chéo)", "group": "khong_song", "expected": "~0", "color": "#9E9E9E"},
-    "la_tuoi":   {"label": "Lá cây tươi", "group": "song", "expected": "0,7 – 0,9 (Cao nhất)", "color": "#1B5E20"},
-    "la_kho":    {"label": "Lá cây khô", "group": "kho", "expected": "0,2 – 0,4 (< Lá tươi)", "color": "#A1887F"},
-    "cay_nhua":  {"label": "Cây nhựa giả màu xanh", "group": "gia", "expected": "< 0,1 (~ Đất/Vật xám)", "color": "#7CB342"},
-    "bia_xanh":  {"label": "Bìa màu xanh lá", "group": "gia", "expected": "< 0,1 (~ Đất/Vật xám)", "color": "#26A69A"},
-    "tui_xam":   {"label": "Vật xám trung tính (túi vải)", "group": "khong_song", "expected": "~0", "color": "#616161"},
-    "nen_gach":  {"label": "Nền gạch lát (đối chứng phụ)", "group": "khong_song", "expected": "~0 – 0,1", "color": "#8D6E63"},
-    "dat":       {"label": "Đất", "group": "khong_song", "expected": "0,1 – 0,2", "color": "#6D4C41"}
+    "tam_trang": {"label": "Tấm tham chiếu trắng (tự chế)", "group": "tham_chieu", "expected": "Mốc chuẩn hóa (= 0)", "color": "#E0E0E0"},
+    "tam_xam":   {"label": "Tấm tham chiếu xám (kiểm tra chéo)", "group": "khong_song", "expected": "Kiểm tra chéo (ổn định)", "color": "#9E9E9E"},
+    "la_tuoi":   {"label": "Lá cây tươi", "group": "song", "expected": "Cao nhất bảng (> lá khô & vật giả)", "color": "#1B5E20"},
+    "la_kho":    {"label": "Lá cây khô", "group": "kho", "expected": "Thấp hơn hẳn lá tươi", "color": "#A1887F"},
+    "cay_nhua":  {"label": "Cây nhựa giả màu xanh", "group": "gia", "expected": "Gần mức Đất & Vật xám", "color": "#7CB342"},
+    "bia_xanh":  {"label": "Bìa màu xanh lá", "group": "gia", "expected": "Gần mức Đất & Vật xám", "color": "#26A69A"},
+    "tui_xam":   {"label": "Vật xám trung tính (túi vải)", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#616161"},
+    "nen_gach":  {"label": "Nền gạch lát (đối chứng phụ)", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#8D6E63"},
+    "dat":       {"label": "Đất", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#6D4C41"}
   },
 
   "images": [

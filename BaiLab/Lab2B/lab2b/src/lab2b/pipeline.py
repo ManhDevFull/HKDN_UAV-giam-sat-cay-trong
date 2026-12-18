@@ -26,11 +26,25 @@ OBJ_FOR_NORMALIZATION = ("fresh_plant", "stable_object", "gray_panel")
 class Project:
     """Paths and configs of one Lab 2B project directory."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, run_name: Optional[str] = None):
         self.root = Path(root).resolve()
-        self.data = self.root / "data"
+        self.run_name = run_name
+        base_data = self.root / "data"
+        if run_name:
+            self.data = base_data / run_name
+        elif (base_data / "metadata").exists():
+            self.data = base_data
+        elif (base_data / "Lan1").exists():
+            self.data = base_data / "Lan1"
+            self.run_name = "Lan1"
+        else:
+            self.data = base_data
         self.cfg = self.root / "config"
-        self.out = self.root / "outputs"
+        # Lưu kết quả Lan1/mặc định vào outputs/, các đợt mới (Lan2, ...) vào outputs/<run_name>/
+        if self.run_name and self.run_name != "Lan1":
+            self.out = self.root / "outputs" / self.run_name
+        else:
+            self.out = self.root / "outputs"
         self.tables = self.out / "tables"
         self.qc = self.out / "qc"
         self.charts = self.out / "charts"
@@ -97,7 +111,12 @@ def _roi_overlay(p: Project, cap: str, mosaic: np.ndarray, rois: Dict[str, list]
 
 
 def step_extract_roi(p: Project, cmap) -> List[dict]:
-    rcfg = load_rois(p.cfg / "rois.yaml")
+    roi_cfg_path = p.cfg / "rois.yaml"
+    if p.run_name:
+        cand = p.cfg / f"rois_{p.run_name.lower()}.yaml"
+        if cand.exists():
+            roi_cfg_path = cand
+    rcfg = load_rois(roi_cfg_path)
     rows = []
     for r in ingest.load_manifest(p.data):
         if r["used_in_analysis"] != "yes":
@@ -266,10 +285,19 @@ def step_evaluate(p: Project, validation: Optional[dict] = None) -> List[dict]:
             identity.append(f"{r['capture_id']}/{r['band']}: white <= gray")
     sat_objects = sorted({f"{r['capture_id']}/{r['object']}/{r['band']}" for r in roi
                           if r["object"] != "dark" and int(r["n_saturated"]) > 0})
+    white_limit_80 = 3947.0 * 0.80
+    any_white_over_80 = any(float(r["max"]) >= white_limit_80 for r in white)
+    any_white_sat = any(int(r["n_saturated"]) > 0 for r in white)
+    rule_80_status = (
+        "FAIL (clipped)" if any_white_sat else
+        ("WARN (>= 80% of 3947 DN)" if any_white_over_80 else "PASS (all white panel pixels < 80% of 3947 DN)")
+    )
     qc = {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "validation": validation,
-        "rule_white_below_80pct_effective_max": "UNKNOWN (effective max not verified)",
+        "rule_white_below_80pct_effective_max": rule_80_status,
+        "effective_max_dn": 3947,
+        "limit_80pct_dn": round(white_limit_80, 1),
         "saturation_plateau_min_dn": p.sat_min,
         "white_panel_saturation": clipping,
         "rois_with_saturated_pixels": sat_objects,

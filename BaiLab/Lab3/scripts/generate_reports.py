@@ -102,7 +102,7 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         "Độ lệch chuẩn\n(SD NDVI_tđ)",
         "GNDVI\ntương đối",
         "SAVI\ntương đối",
-        "NDVI tham khảo\n(Khi có tấm chuẩn)",
+        "Thứ tự mong đợi\n(Phương án B)",
         "Nhận xét & Đánh giá theo Phương án B",
     ]
 
@@ -122,7 +122,7 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
     r_bx = by_key["bia_xanh"]
     r_lk = by_key["la_kho"]
     r_tx = by_key["tui_xam"]
-    r_dt = by_key["dat"]
+    r_dt = by_key.get("dat")
     r_ng = by_key["nen_gach"]
     r_tt = by_key["tam_trang"]
     r_txm = by_key["tam_xam"]
@@ -133,17 +133,23 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
             f"(NIR_tđ/R_tđ = {r_ft['n_rel_mean']/r_ft['r_rel_mean']:.2f})."
         ),
         "tui_xam": (
-            f"Vật xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}): Phản xạ tương đối ổn định giữa các vùng phổ; "
-            f"dùng làm mốc nối tham chiếu phụ."
+            f"Vật xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}): Mốc so sánh vật không sống trên ảnh chuẩn {results['primary_image']}."
         ),
         "bia_xanh": (
             f"⭐ Bìa xanh lá ({r_bx['ndvi_rel_mean']:+.4f}): Xanh với mắt thường (G_tđ = {r_bx['g_rel_mean']:.2f}) "
-            f"nhưng NDVI_tđ nằm đúng bằng mức Vật xám ({r_tx['ndvi_rel_mean']:+.4f}, lệch chỉ {chk['diff_card_gray']:.4f})."
+            f"nhưng NDVI_tđ nằm sát mức Vật xám ({r_tx['ndvi_rel_mean']:+.4f}, lệch chỉ {chk['diff_card_gray']:.4f})."
         ),
-        "dat": f"Đất ({r_dt['ndvi_rel_mean']:+.4f}): Nằm giữa mức của Bìa xanh lá và Cây nhựa giả.",
+        "dat": (
+            f"Đất ({r_dt['ndvi_rel_mean']:+.4f}): Nằm giữa mức của Bìa xanh lá và Cây nhựa giả."
+            if r_dt is not None else "Mẫu Đất bị loại do cháy sáng ROI (> 1%)."
+        ),
         "cay_nhua": (
             f"⭐ Cây nhựa giả màu xanh ({r_fk['ndvi_rel_mean']:+.4f}): Mắt thấy xanh nhưng không phản xạ mạnh NIR "
-            f"(nằm sát mức Đất {r_dt['ndvi_rel_mean']:+.4f} và Nền gạch {r_ng['ndvi_rel_mean']:+.4f})."
+            + (
+                f"(nằm sát mức Đất {r_dt['ndvi_rel_mean']:+.4f} và Nền gạch {r_ng['ndvi_rel_mean']:+.4f})."
+                if r_dt is not None
+                else f"(nằm sát mức Nền gạch {r_ng['ndvi_rel_mean']:+.4f}; mẫu Đất bị loại do cháy sáng)."
+            )
         ),
         "nen_gach": f"Nền gạch lát ({r_ng['ndvi_rel_mean']:+.4f}): Vật liệu vô cơ nhân tạo, NDVI tương đối ngang bằng cây nhựa.",
         "tam_xam": (
@@ -219,42 +225,48 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         c.border = border_th
     ws1.row_dimensions[r_start + 1].height = 26
 
-    non_liv = [r_fk["ndvi_rel_mean"], r_bx["ndvi_rel_mean"], r_dt["ndvi_rel_mean"], r_tx["ndvi_rel_mean"], r_ng["ndvi_rel_mean"]]
+    non_liv = [r_fk["ndvi_rel_mean"], r_bx["ndvi_rel_mean"], r_tx["ndvi_rel_mean"], r_ng["ndvi_rel_mean"]]
+    if r_dt is not None:
+        non_liv.append(r_dt["ndvi_rel_mean"])
     crit_rows = [
         (
             1,
-            "Thứ tự Lá cây tươi so với Lá cây khô",
+            "Thứ tự Lá cây tươi so với Lá cây khô (Phương án B)",
             f"Lá tươi ({r_ft['ndvi_rel_mean']:+.4f}) > Lá khô ({r_lk['ndvi_rel_mean']:+.4f}); Δ = {chk['gap_fresh_dry']:+.4f}",
-            "Lá tươi cao hơn hẳn lá khô (Δ ≥ 0,10)",
-            "ĐẠT" if chk["fresh_gt_dry"] and chk["gap_fresh_dry"] >= 0.10 else "KHÔNG ĐẠT",
+            "Lá tươi cao hơn hẳn lá khô (đúng thứ tự; không so số tuyệt đối)",
+            "ĐẠT" if (chk["fresh_gt_dry"] and chk["gap_fresh_dry"] >= 0.10) else ("ĐẠT thứ tự (Δ < 0,10 nội bộ)" if chk["fresh_gt_dry"] else "KHÔNG ĐẠT"),
         ),
         (
             2,
-            "Khoảng cách giữa Lá cây tươi và Cây nhựa giả xanh",
-            f"Lá tươi ({r_ft['ndvi_rel_mean']:+.4f}) vs Cây nhựa ({r_fk['ndvi_rel_mean']:+.4f}); Δ = {chk['gap_fresh_fake']:+.4f}",
-            "Tách biệt rõ rệt (Δ ≥ 0,10)",
-            "ĐẠT" if chk["gap_fresh_fake"] >= 0.10 else "KHÔNG ĐẠT",
+            "Thứ tự Lá cây tươi so với Cây nhựa giả xanh (Phương án B)",
+            f"Lá tươi ({r_ft['ndvi_rel_mean']:+.4f}) > Cây nhựa ({r_fk['ndvi_rel_mean']:+.4f}); Δ = {chk['gap_fresh_fake']:+.4f}",
+            "Lá tươi cao hơn cây nhựa giả (đúng thứ tự)",
+            "ĐẠT" if chk["gap_fresh_fake"] >= 0.10 else ("ĐẠT thứ tự (Δ < 0,10 nội bộ)" if chk["gap_fresh_fake"] > 0 else "KHÔNG ĐẠT"),
         ),
         (
             3,
-            "Cây nhựa giả màu xanh nằm gần mức Đất và Nền gạch",
-            f"Cây nhựa ({r_fk['ndvi_rel_mean']:+.4f}) vs Đất ({r_dt['ndvi_rel_mean']:+.4f}); |Δ| = {chk['diff_fake_soil']:.4f}",
-            "Nằm sát mức Đất & Nền gạch (|Δ| ≤ 0,06)",
-            "ĐẠT" if chk["diff_fake_soil"] <= 0.06 else "KHÔNG ĐẠT",
+            "Cây nhựa giả màu xanh nằm gần mức nền vô cơ (Đất/Gạch)",
+            (
+                f"Cây nhựa ({r_fk['ndvi_rel_mean']:+.4f}) vs Đất ({r_dt['ndvi_rel_mean']:+.4f}); |Δ| = {chk['diff_fake_soil']:.4f}"
+                if r_dt is not None
+                else f"Cây nhựa ({r_fk['ndvi_rel_mean']:+.4f}) vs Nền gạch ({r_ng['ndvi_rel_mean']:+.4f}); |Δ| = {chk['diff_fake_soil']:.4f} (Đất bị loại do cháy sáng)"
+            ),
+            "Cây nhựa nằm gần mức Đất & Vật xám (Phương án B)",
+            "ĐẠT" if chk["diff_fake_soil"] <= 0.06 else "CẦN XEM XÉT",
         ),
         (
             4,
             "Bìa màu xanh lá nằm gần mức Vật xám trung tính",
             f"Bìa xanh ({r_bx['ndvi_rel_mean']:+.4f}) vs Vật xám ({r_tx['ndvi_rel_mean']:+.4f}); |Δ| = {chk['diff_card_gray']:.4f}",
-            "Nằm sát mức Vật xám (|Δ| ≤ 0,06)",
-            "ĐẠT" if chk["diff_card_gray"] <= 0.06 else "KHÔNG ĐẠT",
+            "Bìa xanh nằm gần mức Vật xám (Phương án B)",
+            "ĐẠT" if chk["diff_card_gray"] <= 0.06 else "CẦN XEM XÉT",
         ),
         (
             5,
-            "Độ hội tụ của nhóm vật không sống (Cây nhựa, Bìa xanh, Đất, Vật xám, Gạch)",
-            f"Nằm gọn trong dải [{min(non_liv):+.4f} đến {max(non_liv):+.4f}] (độ rộng {chk['non_living_spread']:.4f})",
-            "Cây nhựa & bìa xanh nằm gần đất và vật xám",
-            "ĐẠT" if chk["overall_pass"] else "KHÔNG ĐẠT",
+            "Biên độ Lá tươi vs Vật xám trung tính (độ thuyết phục khi demo)",
+            f"Lá tươi ({r_ft['ndvi_rel_mean']:+.4f}) vs Túi vải xám ({r_tx['ndvi_rel_mean']:+.4f}); Δ = {chk['gap_fresh_gray']:+.4f}",
+            "Rộng rõ để dễ phân biệt khi demo (ảnh hưởng bởi crosstalk RGN & tấm foam)",
+            "CẦN CẢI THIỆN" if chk["gap_fresh_gray"] < 0.10 else "ĐẠT",
         ),
     ]
     for idx, cr in enumerate(crit_rows, 1):
@@ -276,21 +288,23 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         ws1.column_dimensions[get_column_letter(i)].width = w
 
     # --------------------------------------------------------------------------
-    # SHEET 2: 2_Nhat_Ky_Kiem_Tra_7_Anh (Nhật ký phiên chụp & kiểm tra cháy sáng RAW)
+    # SHEET 2: 2_Nhat_Ky_Kiem_Tra (Nhật ký phiên chụp & kiểm tra cháy sáng RAW)
     # --------------------------------------------------------------------------
-    ws2 = wb.create_sheet("2_Nhat_Ky_Kiem_Tra_7_Anh")
-    ws2["A1"] = "NHẬT KÝ KHẢO SÁT & KIỂM TRA CHẤT LƯỢNG 7 CẶP ẢNH RAW + JPG (NGÀY 17/11/2026)"
+    ws2 = wb.create_sheet("2_Nhat_Ky_Kiem_Tra")
+    dt_p = results.get("exif_primary", {}).get("datetime", "")
+    n_imgs = len(results["image_diagnostics"])
+    ws2["A1"] = f"NHẬT KÝ KHẢO SÁT & KIỂM TRA CHẤT LƯỢNG ({n_imgs} CẶP ẢNH RAW + JPG — {dt_p[:10]})"
     ws2["A1"].font = f_title
     ws2["A2"] = (
-        f"Mức nền tối ước lượng (estimate_min): Red = {results['dark_level']['red']:.0f} DN, "
-        f"Green = {results['dark_level']['green']:.0f} DN, NIR = {results['dark_level']['nir']:.0f} DN | "
-        f"Trần bão hòa thực tế của cảm biến: 3947 DN (ngưỡng kiểm tra cháy sáng: 3940 DN; ngưỡng 80%: 3276 DN)"
+        f"Mức nền tối ({results['dark_level'].get('mode', '')}): Red = {results['dark_level']['red']:.1f} DN, "
+        f"Green = {results['dark_level']['green']:.1f} DN, NIR = {results['dark_level']['nir']:.1f} DN | "
+        f"Trần bão hòa cảm biến: 3947 DN (ngưỡng cháy sáng: 3940 DN; ngưỡng 80%: 3158 DN)"
     )
     ws2["A2"].font = f_subtitle
 
     headers2 = [
         "STT", "Mã ảnh", "Tên file RAW", "Thời gian chụp\n(EXIF)", "Tốc độ trập", "ISO", "Khẩu độ",
-        "Tọa độ GPS (WGS84)", "Bối cảnh chụp thực tế",
+        "Tọa độ GPS (WGS84)", "Bối cảnh chụp thực tế", "Thời tiết", "Nhiệt độ",
         "% Bão hòa\ntoàn ảnh (R)", "% Bão hòa\ntoàn ảnh (G)", "% Bão hòa\ntoàn ảnh (NIR)",
         "% Bão hòa trên\nTấm tham chiếu", "Kết luận sàng lọc chất lượng", "Giải thích kỹ thuật (Theo quy tắc Phương án B)"
     ]
@@ -302,6 +316,8 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         c.border = border_th
     ws2.row_dimensions[4].height = 32
 
+    weather_val = results.get("weather", "") or "—"
+    temp_val = results.get("temperature", "") or "—"
     for idx, diag in enumerate(results["image_diagnostics"], 1):
         rn = 4 + idx
         ws2.row_dimensions[rn].height = 38
@@ -310,7 +326,7 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         w_sat_str = f"{diag['white_sat_pct']:.2f}%" if diag["white_sat_pct"] is not None else "Không có tấm"
         vals = [
             idx, diag["id"], diag["raw_file"], diag["datetime"], diag["shutter"], diag["iso"], f"f/{diag['f_number']}",
-            diag["gps"], diag["scene"],
+            diag["gps"], diag["scene"], weather_val, temp_val,
             round(diag["frame_sat_red_pct"], 2), round(diag["frame_sat_green_pct"], 2), round(diag["frame_sat_nir_pct"], 2),
             w_sat_str, diag["status"], diag["reason"]
         ]
@@ -318,19 +334,19 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
             c = ws2.cell(row=rn, column=c_idx, value=val)
             c.border = border_cell
             c.fill = r_fill
-            if c_idx == 14:
+            if c_idx == 16:
                 c.font = f_pass if is_ok else f_warn
             else:
                 c.font = f_td_bold if c_idx in (2, 3) else f_td
-            if c_idx in (1, 2, 4, 5, 6, 7, 13, 14):
+            if c_idx in (1, 2, 4, 5, 6, 7, 11, 15, 16):
                 c.alignment = al_center
-            elif c_idx in (10, 11, 12):
+            elif c_idx in (12, 13, 14):
                 c.alignment = al_right
                 c.number_format = "0.00"
             else:
                 c.alignment = al_left
 
-    col_widths2 = [6, 11, 28, 20, 12, 8, 10, 24, 38, 13, 13, 13, 16, 26, 58]
+    col_widths2 = [6, 15, 28, 20, 12, 8, 10, 24, 38, 26, 12, 13, 13, 13, 16, 26, 58]
     for i, w in enumerate(col_widths2, 1):
         ws2.column_dimensions[get_column_letter(i)].width = w
 
@@ -410,6 +426,132 @@ def build_excel_report(results: dict[str, Any], excel_path: Path) -> None:
         img3.width = 1100
         img3.height = 455
         ws4.add_image(img3, "A30")
+
+    # ---------------- SHEET 5: BẢNG QC ROI ----------------
+    ws5 = wb.create_sheet("QC_ROI")
+    ws5.merge_cells("A1:J1")
+    ws5["A1"] = f"BẢNG KIỂM TRA CHẤT LƯỢNG (QC) TỪNG ROI ({len(results['image_diagnostics'])} ẢNH LAB 3)"
+    ws5["A1"].font = f_title
+    ws5["A1"].alignment = al_center
+    ws5.row_dimensions[1].height = 28
+
+    qc_headers = [
+        "Ảnh", "Vật thể", "Số pixel ROI", "Pixel >=80% (%)",
+        "Bão hòa Red (%)", "Bão hòa Green (%)", "Bão hòa NIR (%)",
+        "Bão hòa Max (%)", "Trạng thái QC", "Đưa vào bảng tổng hợp?"
+    ]
+    for ci, h in enumerate(qc_headers, 1):
+        c = ws5.cell(row=3, column=ci, value=h)
+        c.font = f_th
+        c.fill = fill_th
+        c.alignment = al_center
+        c.border = border_th
+    ws5.row_dimensions[3].height = 26
+
+    for idx_q, qrow in enumerate(results.get("roi_qc_table", []), start=4):
+        vals_q = [
+            qrow["image_id"], qrow["label"], qrow["pixel_count"], qrow["over80_pct"],
+            qrow["sat_red_pct"], qrow["sat_green_pct"], qrow["sat_nir_pct"],
+            qrow["sat_max_pct"], qrow["qc_status"], "CÓ" if qrow["used_in_summary"] else "KHÔNG (Loại)"
+        ]
+        for ci, v in enumerate(vals_q, 1):
+            c = ws5.cell(row=idx_q, column=ci, value=v)
+            c.font = f_td_bold if ci in (1, 9) else f_td
+            c.border = border_cell
+            c.alignment = al_left if ci == 2 else (al_right if ci in (3, 4, 5, 6, 7, 8) else al_center)
+            if ci == 9:
+                if qrow["qc_status"] == "PASS":
+                    c.fill = PatternFill("solid", fgColor="E8F5E9")
+                elif qrow["qc_status"] == "REJECTED_SATURATED":
+                    c.fill = PatternFill("solid", fgColor="FFEBEE")
+                else:
+                    c.fill = PatternFill("solid", fgColor="FFF8E1")
+    for ci, w in enumerate([12, 32, 14, 15, 15, 16, 15, 15, 22, 20], 1):
+        ws5.column_dimensions[get_column_letter(ci)].width = w
+
+    # ---------------- SHEET 6: THỬ NGHIỆM M2.6 CROSSTALK (EXPERIMENTAL) ----------------
+    m26 = results.get("m26_crosstalk_experimental", {})
+    if m26.get("sweep"):
+        ws6 = wb.create_sheet("Thu_nghiem_M26_Experimental")
+        ws6.merge_cells("A1:K1")
+        ws6["A1"] = f"THỬ NGHIỆM KHỬ NHIỄU CHÉO KÊNH M2.6 (EXPERIMENTAL) TRÊN ẢNH {results['primary_image'].upper()}"
+        ws6["A1"].font = f_title
+        ws6["A1"].alignment = al_center
+        ws6.row_dimensions[1].height = 28
+
+        ws6.merge_cells("A2:K2")
+        ws6["A2"] = m26.get("warning", "")
+        ws6["A2"].font = Font(name="Times New Roman", size=10, italic=True)
+        ws6["A2"].alignment = al_center
+
+        m26_headers = [
+            "Hệ số alpha", "Trạng thái", "R_tđ lá tươi", "G_tđ lá tươi", "NIR_tđ lá tươi",
+            "G_tđ / R_tđ (lá tươi)", "NDVI lá tươi", "NDVI túi xám", "NDVI bìa xanh",
+            "NDVI cây nhựa", "ΔNDVI (Lá tươi - Túi xám)"
+        ]
+        for ci, h in enumerate(m26_headers, 1):
+            c = ws6.cell(row=4, column=ci, value=h)
+            c.font = f_th
+            c.fill = fill_th2
+            c.alignment = al_center
+            c.border = border_th
+        ws6.row_dimensions[4].height = 26
+
+        for idx_m, mrow in enumerate(m26["sweep"], start=5):
+            vals_m = [
+                mrow["alpha"], mrow["status"], mrow["la_tuoi_r_rel"], mrow["la_tuoi_g_rel"],
+                mrow["la_tuoi_n_rel"], mrow["la_tuoi_g_over_r"], mrow["ndvi_la_tuoi"],
+                mrow["ndvi_tui_xam"], mrow["ndvi_bia_xanh"], mrow["ndvi_cay_nhua"], mrow["gap_fresh_vs_gray"]
+            ]
+            for ci, v in enumerate(vals_m, 1):
+                c = ws6.cell(row=idx_m, column=ci, value=v)
+                c.font = f_td_bold if ci in (1, 6, 7, 11) else f_td
+                c.border = border_cell
+                c.alignment = al_center if ci in (1, 2) else al_right
+
+        # Giải thích nguyên nhân vật lý rò NIR -> Red ngay dưới bảng M2.6
+        r_exp = 5 + len(m26["sweep"]) + 1
+        ws6.merge_cells(start_row=r_exp, start_column=1, end_row=r_exp, end_column=11)
+        c_eh = ws6.cell(
+            row=r_exp,
+            column=1,
+            value="GIẢI THÍCH NGUYÊN NHÂN VẬT LÝ RÒ NIR → RED TRÊN CAMERA SURVEY3W RGN",
+        )
+        c_eh.font = f_th
+        c_eh.fill = fill_th2
+        c_eh.alignment = al_left
+        ws6.row_dimensions[r_exp].height = 24
+
+        base_m26 = m26["sweep"][0]
+        ft_r_str = f"{base_m26['la_tuoi_r_rel']:.4f}"
+        ft_g_str = f"{base_m26['la_tuoi_g_rel']:.4f}"
+
+        rr = r_exp + 1
+        ws6.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=3)
+        ws6.merge_cells(start_row=rr, start_column=4, end_row=rr, end_column=11)
+        c_l = ws6.cell(row=rr, column=1, value="Nguyên nhân vật lý rò NIR → Red")
+        c_l.font = f_td_bold
+        c_l.fill = fill_zebra
+        c_l.alignment = al_left
+        c_d = ws6.cell(
+            row=rr,
+            column=4,
+            value=(
+                f"MAPIR Survey3W RGN dùng 1 cảm biến CMOS màu Bayer (Sony IMX117) bỏ kính lọc IR-cut và lắp kính lọc 3 dải (550/660/850 nm). "
+                f"Màng lọc màu Bayer trên pixel Red/Green vốn thiết kế cho ánh sáng nhìn thấy (400–700 nm) nên gần như trong suốt ở bước sóng NIR 850 nm. "
+                f"Khi chụp lá tươi (hấp thụ mạnh Red 660 nm ~5% nhưng phản xạ rất mạnh NIR 850 nm ~45–50%), tia NIR 850 nm xuyên thẳng vào pixel Red: "
+                f"R_đo ≈ R_thật(660 nm) + α·NIR(850 nm), kéo Red_tđ tăng giả ({ft_r_str} ≥ Green_tđ = {ft_g_str}), làm tử số (NIR − Red) nhỏ lại "
+                f"và mẫu số (NIR + Red) lớn lên → dải NDVI tương đối bị nén chặt."
+            ),
+        )
+        c_d.font = f_td
+        c_d.alignment = al_left
+        for ci_b in range(1, 12):
+            ws6.cell(row=rr, column=ci_b).border = border_cell
+        ws6.row_dimensions[rr].height = 70
+
+        for ci, w in enumerate([13, 15, 14, 14, 15, 18, 14, 14, 14, 15, 24], 1):
+            ws6.column_dimensions[get_column_letter(ci)].width = w
 
     try:
         wb.save(excel_path)
@@ -591,7 +733,7 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
     meta_items = [
         ("Thiết bị chụp:", "MAPIR Survey3W (RGN)", "Số sê-ri (EXIF):", ex["serial"]),
         ("Các kênh phổ:", "Red 660nm · Green 550nm · NIR 850nm", "Định dạng phân tích:", "RAW 12-bit (4000×3000, 18 MB)"),
-        ("Ngày giờ chụp:", "17/11/2026 (10:49 – 10:57)", "Tọa độ GPS (EXIF):", f"{ex['gps_lat']:.6f}°N, {ex['gps_lon']:.6f}°E"),
+        ("Ngày giờ chụp:", f"{ex['datetime']}", "Tọa độ GPS (EXIF):", f"{ex['gps_lat']:.6f}°N, {ex['gps_lon']:.6f}°E"),
         ("Thiết lập phơi sáng:", f"Khóa Manual: {ex['shutter_str']}, ISO {ex['iso']}, f/{ex['f_number']}", "Loại tham chiếu:", 'reference_type: "tu-che" (Phương án B)'),
     ]
     for r_i, (k1, v1, k2, v2) in enumerate(meta_items):
@@ -648,7 +790,7 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
         doc,
         text=(
             "Bộ dữ liệu thực nghiệm trong thư mục lab3/Anh_lab3 gồm 7 cặp file RAW (18.000.000 byte/file, 12-bit đóng gói 2 điểm ảnh "
-            "vào 3 byte theo thứ tự little-endian, mẫu Bayer RGGB) và JPG (4000×3000) chụp ngày 17/11/2026 từ 10:49 đến 10:57 tại Đà Nẵng. "
+            f"vào 3 byte theo thứ tự little-endian, mẫu Bayer RGGB) và JPG (4000×3000) chụp lúc {ex['datetime']} tại Đà Nẵng. "
             "Toàn bộ 7 ảnh đều được khóa phơi sáng thủ công cố định (Manual Exposure: tốc độ màn trập 1/125 giây, ISO 100, khẩu độ f/2.8). "
             "Theo đúng quy tắc Bước 2 của Phương án B ('Kiểm tra bằng script đọc RAW, không tin vào màn hình camera; chọn mức phơi sáng sao cho "
             "tấm tham chiếu không cháy sáng ở bất kỳ kênh nào'), nhóm đã chạy script kiểm tra điểm ảnh bão hòa (DN ≥ 3940, trần cảm biến thực tế là 3947 DN) "
@@ -693,40 +835,113 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
             doc,
             bold_prefix="Hình 1. ",
             text=(
-                "Biểu đồ phân bố giá trị số thô DN (12-bit RAW) trên tấm tham chiếu giữa ảnh chụp ngoài nắng gắt (lab3_01, trái — "
+                f"Biểu đồ phân bố giá trị số thô DN (12-bit RAW) trên ROI tấm tham chiếu trắng của ảnh chuẩn {results['primary_image']} "
+                "(hoàn toàn nằm trong vùng tuyến tính, dưới ngưỡng kiểm soát 80% = 3158 DN, 0,00% bão hòa)."
+                if len(results["image_diagnostics"]) == 1
+                else "Biểu đồ phân bố giá trị số thô DN (12-bit RAW) trên tấm tham chiếu giữa ảnh chụp ngoài nắng gắt (lab3_01, trái — "
                 "cháy sáng chạm trần 3947 DN ở cả 3 kênh) và ảnh chụp trong bóng râm đều (lab3_08, phải — hoàn toàn nằm trong vùng tuyến tính, "
-                "dưới ngưỡng 80% = 3276 DN)."
+                "dưới ngưỡng 80% = 3158 DN)."
             ),
             align=WD_ALIGN_PARAGRAPH.CENTER,
             italic=True,
             space_after=8,
         )
 
-    add_bullet_tnr(
-        doc,
-        "Lựa chọn ảnh phân tích chuẩn và nối dữ liệu mẫu Đất: ",
-        "Ảnh lab3_08 (2026_1117_105740_lab3_08.RAW) là ảnh duy nhất đạt 0% điểm ảnh cháy sáng trên tấm tham chiếu và có mặt đầy đủ "
-        "lá tươi, lá khô, cây nhựa giả màu xanh, bìa màu xanh lá, túi vải xám trung tính và hai tấm tham chiếu. Mẫu Đất có mặt trong các ảnh "
-        "lab3_05, lab3_06, lab3_07; nhóm trích xuất mẫu Đất từ ảnh lab3_05 (0% điểm ảnh bão hòa trên vùng đất) và chuẩn hóa nối tham chiếu "
-        "qua vật xám trung tính (túi vải) có mặt đồng thời ở cả ảnh lab3_05 và lab3_08.",
+    # Lấy thông tin thực tế về các ROI bị loại (cháy sáng) từ lab3_results.json — không gõ cứng % bão hòa
+    rej_list = results.get("rejected_objects", [])
+    rej_desc_parts = []
+    for rj in rej_list:
+        rej_desc_parts.append(
+            f"{rj['source_image']} / {rj['label']} (bão hòa Red={rj['sat_frac_red']*100:.2f}%, "
+            f"Green={rj['sat_frac_green']*100:.2f}%, NIR={rj['sat_frac_nir']*100:.2f}%)"
+        )
+    rej_text = "; ".join(rej_desc_parts) if rej_desc_parts else "không có"
+    qc_07_tx = next(
+        (q for q in results.get("roi_qc_table", []) if q["image_id"] == "lab3_07" and q["obj_key"] == "tui_xam"),
+        None,
+    )
+    lab307_note = (
+        f" Tương tự, trên lab3_07, ROI túi vải xám bị bão hòa {qc_07_tx['sat_green_pct']:.2f}% (Green) "
+        f"nên cũng bị gắn cờ REJECTED_SATURATED."
+        if qc_07_tx else ""
+    )
+
+    prim_id = results["primary_image"]
+    prim_diag = next(d for d in results["image_diagnostics"] if d["id"] == prim_id)
+    weather_txt = results.get("weather", "")
+    temp_txt = results.get("temperature", "")
+    weather_note = f" Điều kiện thời tiết: {weather_txt}, nhiệt độ {temp_txt}." if weather_txt else ""
+
+    if rej_list:
+        add_bullet_tnr(
+            doc,
+            "Lựa chọn ảnh phân tích chuẩn và xử lý QC mẫu Đất: ",
+            f"Ảnh {prim_id} ({prim_diag['raw_file']}) là ảnh đạt 0% điểm ảnh cháy sáng trên tấm tham chiếu. "
+            f"Đối với các ROI bị vượt ngưỡng bão hòa cho phép 1%: {rej_text}.{lab307_note} "
+            f"Do đó, các ROI cháy sáng bị LOẠI (REJECTED) khỏi bảng số liệu hợp lệ và không thực hiện nối tham chiếu qua ảnh cháy sáng.",
+        )
+    else:
+        add_bullet_tnr(
+            doc,
+            "Lựa chọn ảnh phân tích chuẩn (1 khung hình đầy đủ 9 vật thể): ",
+            f"Từ đợt chụp thực nghiệm ({prim_diag['datetime']}, Shutter {prim_diag['shutter']}, ISO {prim_diag['iso']}, f/{prim_diag['f_number']}, "
+            f"GPS {prim_diag['gps']}), nhóm sàng lọc và chọn duy nhất ảnh tối ưu nhất là {prim_id} ({prim_diag['raw_file']}). "
+            f"Ảnh đạt 0,00% điểm ảnh >= 80% và 0,00% bão hòa trên toàn khung hình, chứa đầy đủ tất cả 9 vật thể (tấm trắng, tấm xám, lá cây tươi, "
+            f"lá cây khô, cây nhựa giả, bìa xanh lá, túi vải xám, mẫu Đất và nền gạch) trên cùng 1 mặt phẳng, không cần nối ảnh.{weather_note}",
+        )
+    dk = results["dark_level"]
+    dark_desc = (
+        f"Sử dụng ảnh đậy nắp ống kính thật ({dk.get('note', '')}): "
+        f"DN_tối = (Red: {dk['red']:.2f}, Green: {dk['green']:.2f}, NIR: {dk['nir']:.2f}) DN."
+        if dk.get("mode") == "frame"
+        else f"Tạm ước lượng mức nền tối từ DN nhỏ nhất trong khung hình ({dk.get('note', '')}): "
+        f"DN_tối = (Red: {dk['red']:.1f}, Green: {dk['green']:.1f}, NIR: {dk['nir']:.1f}) DN "
+        f"(nhóm sẽ chụp bổ sung ảnh đậy nắp ống kính thật ở cùng thông số {prim_diag['shutter']}, ISO {prim_diag['iso']} và cập nhật lại bằng mode='frame')."
     )
     add_bullet_tnr(
         doc,
         "Xử lý mức nền tối (DN_nền_tối): ",
-        f"Do phiên chụp thực địa ngày 17/11/2026 chưa chụp riêng ảnh đậy nắp ống kính, nhóm ước lượng mức nền tối từ giá trị DN nhỏ nhất "
-        f"quan sát được trên toàn bộ phiên chụp: DN_tối = (Red: {results['dark_level']['red']:.0f}, Green: {results['dark_level']['green']:.0f}, "
-        f"NIR: {results['dark_level']['nir']:.0f}) DN, đồng thời kiểm tra độ nhạy với trường hợp DN_tối = 0 (sai khác NDVI tương đối chỉ từ "
-        f"0,000 đến 0,014, không làm thay đổi thứ tự của bất kỳ vật thể nào).",
+        dark_desc,
+    )
+    wp = results.get("white_panel_info", {})
+    gp = results.get("gray_panel_info", {})
+    w_stat = results["all_images_rois"][prim_id]["tam_trang"]
+    g_stat = results["all_images_rois"][prim_id]["tam_xam"]
+    wp_desc = (
+        f"{wp.get('material', 'bìa foam trắng mặt giấy mờ')} (mã {wp.get('id', 'REF_WHITE_01')}, "
+        f"dày {wp.get('thickness_mm', 4)} mm, kích thước {wp.get('dimensions_cm', '37 x 37')} cm, "
+        f"bề mặt {wp.get('surface', 'matte')})"
+    )
+    gp_desc = (
+        f"{gp.get('material', 'giấy cứng mờ khổ A4 in phủ màu xám #808080')} (mã {gp.get('id', 'REF_GRAY_01')}, "
+        f"kích thước {gp.get('dimensions_cm', '21 x 29.7')} cm)"
     )
     add_bullet_tnr(
         doc,
         "Hai tấm tham chiếu tự chế trong khung hình (theo đúng Bước 1 của Phương án B): ",
-        "Trong ảnh lab3_08 có đặt hai tấm tham chiếu phẳng cạnh nhau đúng như hướng dẫn Bước 1 của Phương án B ('Nên làm hai tấm: một trắng, "
-        "một xám mờ và luôn chụp cả hai: tấm thứ hai dùng để kiểm tra tấm thứ nhất có ổn định không'): "
-        "(1) Tấm tham chiếu trắng tự chế (DN trung bình: R = 2696,6; G = 3356,0; NIR = 1405,3; 0% điểm ảnh cháy sáng) được dùng làm mẫu số chuẩn hóa chính "
-        "theo đúng Bước 4 của Phương án B; và (2) Tấm tham chiếu xám đặt phía trên (DN trung bình: R = 1758,6; G = 2111,0; NIR = 1192,7; "
-        "phản xạ tương đối so với tấm trắng đạt R_tđ = 0,6403; G_tđ = 0,6175; NIR_tđ = 0,8414) dùng để kiểm tra chéo đặc tính phổ.",
+        f"Trong ảnh {prim_id} có đặt hai tấm tham chiếu phẳng cạnh nhau đúng như hướng dẫn Bước 1 của Phương án B: "
+        f"(1) Tấm tham chiếu trắng tự chế — {wp_desc} (DN trung bình: R = {w_stat['dn_red_mean']:.1f}; G = {w_stat['dn_green_mean']:.1f}; "
+        f"NIR = {w_stat['dn_nir_mean']:.1f}; 0,00% điểm ảnh cháy sáng) dùng làm mẫu số chuẩn hóa chính; và "
+        f"(2) Tấm tham chiếu xám — {gp_desc} (DN trung bình: R = {g_stat['dn_red_mean']:.1f}; G = {g_stat['dn_green_mean']:.1f}; "
+        f"NIR = {g_stat['dn_nir_mean']:.1f}) dùng để kiểm tra chéo độ ổn định.",
     )
+    # Chèn ảnh chụp thực tế 2 tấm tham chiếu (nếu có trong assets/Ảnh tấm tham chiếu/)
+    wp_photo = (SCRIPT_DIR.parent / wp.get("photo", "")).resolve() if wp.get("photo") else None
+    gp_photo = (SCRIPT_DIR.parent / gp.get("photo", "")).resolve() if gp.get("photo") else None
+    if wp_photo and wp_photo.exists() and gp_photo and gp_photo.exists():
+        p_tbl = doc.add_table(rows=2, cols=2)
+        p_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        set_table_borders(p_tbl)
+        for col_i, (img_p, cap) in enumerate([
+            (wp_photo, f"Tấm trắng {wp.get('id', 'REF_WHITE_01')} (Foam/Formex mờ 4 mm, 37×37 cm)"),
+            (gp_photo, f"Tấm xám {gp.get('id', 'REF_GRAY_01')} (Giấy cứng mờ A4, in màu #808080)"),
+        ]):
+            cell_img = p_tbl.rows[0].cells[col_i]
+            p_i = cell_img.paragraphs[0]
+            p_i.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_i.add_run().add_picture(str(img_p), width=Cm(6.5))
+            style_table_cell(p_tbl.rows[1].cells[col_i], cap, size_pt=9.5, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER, bg_hex="F5F7FA")
+        add_para_tnr(doc, space_after=6)
 
     # --- MỤC 3 (YÊU CẦU NỘP BÀI 1: ẢNH SO SÁNH RGB VS NDVI) ---
     add_heading_tnr(doc, "3. Ảnh so sánh Quang học (RGB/JPG) vs Bản đồ NDVI tô màu (Yêu cầu nộp 1)", level=1)
@@ -739,10 +954,10 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
             doc,
             bold_prefix="Hình 2. ",
             text=(
-                "Ảnh so sánh trực quan Lab 3 trên ảnh chuẩn lab3_08: (a) Ảnh quang học JPG gốc từ camera Survey3W RGN — cây nhựa giả "
+                f"Ảnh so sánh trực quan Lab 3 trên ảnh chuẩn {prim_id}: (a) Ảnh quang học JPG gốc từ camera Survey3W RGN — cây nhựa giả "
                 "và bìa xanh lá có màu xanh lục rất giống thực vật; (b) Bản đồ chỉ số NDVI tương đối tính từ file RAW 12-bit chuẩn hóa theo "
-                "tấm tham chiếu trắng — chỉ có lá cây tươi hiện màu xanh lục đậm (NDVI_tđ = +0,274), trong khi cây nhựa giả (+0,164), "
-                "bìa xanh lá (+0,216) và lá cây khô (+0,126) đều rơi xuống vùng vàng/cam/đỏ cùng mức với túi vải xám (+0,217), đất (+0,188) và gạch lát (+0,163)."
+                f"tấm tham chiếu trắng (đã trừ dark frame {dk['red']:.1f}/{dk['green']:.1f}/{dk['nir']:.1f} DN) — lá cây tươi cho NDVI tương đối cao nhất khung hình, "
+                "trong khi cây nhựa giả, bìa xanh lá và lá cây khô đều rơi xuống nhóm giá trị thấp tương đương vật xám, đất và nền gạch."
             ),
             align=WD_ALIGN_PARAGRAPH.CENTER,
             italic=True,
@@ -757,7 +972,7 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
         add_para_tnr(
             doc,
             bold_prefix="Hình 3. ",
-            text="Sơ đồ tọa độ các vùng lấy mẫu (ROI) tránh mép và bóng đổ trên ảnh chuẩn lab3_08 dùng để trích xuất thống kê định lượng.",
+            text=f"Sơ đồ tọa độ các vùng lấy mẫu (ROI) tránh mép và bóng đổ trên ảnh chuẩn {prim_id} dùng để trích xuất thống kê định lượng.",
             align=WD_ALIGN_PARAGRAPH.CENTER,
             italic=True,
             space_after=8,
@@ -779,7 +994,7 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
     n_headers = [
         "STT", "Vật thể thí nghiệm", "Ảnh", "Số px",
         "DN thô TB\n(R / G / NIR)", "Phản xạ TĐ\n(R_tđ / G_tđ / NIR_tđ)",
-        "NDVI thô", "NDVI tương đối\n(TB ± SD)", "NDVI dự kiến\n(Tấm chuẩn)", "Đánh giá\nPhương án B"
+        "NDVI thô", "NDVI tương đối\n(TB ± SD)", "Thứ tự mong đợi\n(Phương án B)", "Đánh giá\nPhương án B"
     ]
     for c_i, h_text in enumerate(n_headers):
         style_table_cell(ndvi_tbl.rows[0].cells[c_i], h_text, size_pt=9.0, bold=True, color_rgb=(255, 255, 255), bg_hex="1A237E")
@@ -791,18 +1006,18 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
     r_bx = by_key["bia_xanh"]
     r_lk = by_key["la_kho"]
     r_tx = by_key["tui_xam"]
-    r_dt = by_key["dat"]
+    r_dt = by_key.get("dat")
     r_ng = by_key["nen_gach"]
 
     short_eval = {
-        "la_tuoi": f"Cao nhất ({r_ft['ndvi_rel_mean']:+.3f}); tách biệt hoàn toàn",
+        "la_tuoi": f"Cao nhất ({r_ft['ndvi_rel_mean']:+.3f}); tách biệt lá khô & cây nhựa",
         "tui_xam": f"Mốc vật xám trung tính ({r_tx['ndvi_rel_mean']:+.3f})",
-        "bia_xanh": f"⭐ ĐẠT (Nằm sát Vật xám, |Δ| = {chk['diff_card_gray']:.3f})",
-        "dat": f"ĐẠT (Nhóm nền đất/vật xám: {r_dt['ndvi_rel_mean']:+.3f})",
-        "cay_nhua": f"⭐ ĐẠT (Nằm sát Đất/Gạch, thấp hơn lá tươi {chk['gap_fresh_fake']:.3f})",
+        "bia_xanh": f"⭐ Nằm sát Vật xám (|Δ| = {chk['diff_card_gray']:.3f})",
+        "dat": f"Nhóm nền đất ({r_dt['ndvi_rel_mean']:+.3f})" if r_dt is not None else "Bị loại do cháy sáng",
+        "cay_nhua": f"⭐ Nằm sát Nền gạch, thấp hơn lá tươi {chk['gap_fresh_fake']:.3f}",
         "nen_gach": f"Nền vô cơ ({r_ng['ndvi_rel_mean']:+.3f}; ngang cây nhựa)",
         "tam_xam": "Tấm tham chiếu xám (kiểm tra chéo)",
-        "la_kho": f"ĐẠT (Thấp hơn lá tươi Δ = {chk['gap_fresh_dry']:+.3f})",
+        "la_kho": f"Thấp hơn lá tươi Δ = {chk['gap_fresh_dry']:+.3f}",
         "tam_trang": "Tấm tham chiếu trắng (Mốc chuẩn = 0,000)",
     }
 
@@ -871,8 +1086,8 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
         f"còn hạt bột màu vô cơ/hữu cơ màu xanh chỉ được tối ưu cho thị giác con người và trở nên trong suốt hoặc hấp thụ ở vùng 850 nm. "
         f"Vì vậy trên cây nhựa giả, tỷ số NIR_tđ / Red_tđ chỉ đạt {r_fk['n_rel_mean']/r_fk['r_rel_mean']:.2f} "
         f"(NIR_tđ = {r_fk['n_rel_mean']:.4f} so với Red_tđ = {r_fk['r_rel_mean']:.4f}), kéo NDVI tương đối của cây nhựa xuống chỉ còn "
-        f"{r_fk['ndvi_rel_mean']:+.4f} — nằm ngay sát mức của nền gạch lát ({r_ng['ndvi_rel_mean']:+.4f}) và đất ({r_dt['ndvi_rel_mean']:+.4f}), "
-        f" còn bìa xanh lá ({r_bx['ndvi_rel_mean']:+.4f}) nằm trùng với mức của vật xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}).",
+        f"{r_fk['ndvi_rel_mean']:+.4f} — nằm ngay sát mức của nền gạch lát ({r_ng['ndvi_rel_mean']:+.4f}), "
+        f"còn bìa xanh lá ({r_bx['ndvi_rel_mean']:+.4f}) nằm trùng với mức của vật xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}).",
     )
     add_bullet_tnr(
         doc,
@@ -880,57 +1095,83 @@ def build_word_report(results: dict[str, Any], word_path: Path) -> None:
         f"Khi lá cây bị khô, diệp lục bị phân hủy khiến lá ngừng hấp thụ ánh sáng Đỏ (Red_tđ tăng từ {r_ft['r_rel_mean']:.4f} lên {r_lk['r_rel_mean']:.4f}), "
         f"đồng thời màng tế bào và cấu trúc mô khuyết sụp đổ khi mất nước khiến tán xạ NIR giảm mạnh (NIR_tđ giảm từ {r_ft['n_rel_mean']:.4f} xuống {r_lk['n_rel_mean']:.4f}). "
         f"Hệ quả là NDVI tương đối của lá khô sụt xuống {r_lk['ndvi_rel_mean']:+.4f} (thấp hơn lá tươi một khoảng Δ = {chk['gap_fresh_dry']:+.4f}). "
-        f"Đây chính là cơ sở vật lý trực tiếp cho toàn bộ dự án AgriScan: cấu trúc tế bào lá suy giảm làm phản xạ NIR sụt giảm trước khi lá đổi màu hoàn toàn.",
+        f"Kết quả so sánh giữa lá cây tươi và lá cây khô cho thấy khi cấu trúc tế bào lá đã suy thoái ở trạng thái khô, phản xạ NIR và chỉ số NDVI tương đối giảm rõ rệt so với lá tươi. "
+        f"Tuy nhiên, thí nghiệm Lab 3 mới chỉ phản ánh sự khác biệt ở hai trạng thái đầu – cuối; việc kiểm chứng xem tín hiệu NIR/NDVI có suy giảm trước khi mắt thường nhận thấy dấu hiệu héo hay đổi màu hay không sẽ được thực hiện trong thí nghiệm chuỗi thời gian Lab 4.",
     )
 
-    add_heading_tnr(doc, "5.2. Giải thích độ dịch chuyển giá trị tuyệt đối theo Phương án B và hiện tượng nhiễu chéo (Crosstalk)", level=2)
+    add_heading_tnr(doc, "5.2. Hạn chế thực tế, tấm trắng tự chế và thử nghiệm khử nhiễu chéo M2.6 (Experimental)", level=2)
     add_para_tnr(
         doc,
         text=(
-            "Theo đúng lưu ý tại mục Lab 3 của tài liệu 06-Bai-lab-thuc-hanh.md ('Nếu làm theo Phương án B: các khoảng NDVI trong bảng là giá trị "
-            "tham khảo cho dữ liệu đã hiệu chỉnh bằng tấm chuẩn; số của nhóm có thể lệch. Bài đạt khi thứ tự và khoảng cách đúng: lá tươi cao hơn hẳn "
-            "lá khô, còn cây nhựa và bìa sơn xanh nằm gần mức của đất và vật xám'), có hai nguyên nhân vật lý giải thích tại sao thang NDVI tương đối "
-            "khi chuẩn hóa theo tấm tham chiếu trắng tự chế có độ dịch dương (+0,13 đến +0,21) ở nhóm vật không sống và biên độ lá tươi ở mức +0,274:"
+            "Mặc dù thứ tự tương đối giữa các vật thể đã đúng chiều vật lý, nhóm ghi nhận thẳng thắn rằng khoảng cách giữa lá cây tươi "
+            f"({r_ft['ndvi_rel_mean']:+.4f}) và túi vải xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}) chỉ đạt Δ = {chk['gap_fresh_gray']:+.4f} — "
+            "còn khá hẹp để làm hình ảnh demo thuyết phục. Ngoài ra, các ngưỡng số (Δ ≥ 0,10; |Δ| ≤ 0,06) trong file cấu hình là ngưỡng kiểm tra nội bộ do nhóm đặt, "
+            "không phải tiêu chí chuẩn của đề bài. Hai nguyên nhân vật lý chính đang nén dải NDVI tương đối là:"
         ),
     )
     add_bullet_tnr(
         doc,
-        "Thứ nhất — Đặc tính phổ của tấm tham chiếu trắng tự chế (Giới hạn Phương án B, mục 06): ",
-        "Như tài liệu 06-Bai-lab-thuc-hanh.md đã chỉ rõ: 'Nếu tấm không phẳng phổ giữa Đỏ và NIR, NDVI tương đối lệch một lượng cố định so với NDVI thật. "
-        "So sánh giữa các cây và giữa các ngày vẫn hợp lệ.' Tấm tham chiếu trắng tự chế bằng giấy/bìa có chất tăng trắng quang học phản xạ rất mạnh "
-        "ánh sáng nhìn thấy (DN_Red = 2697, DN_Green = 3356) so với cận hồng ngoại (DN_NIR = 1405). Khi chia cho mẫu số của tấm trắng, kênh NIR_tđ "
-        "của mọi vật thể trong ảnh được nhân cùng một hệ số tỷ lệ lớn hơn kênh Red_tđ, làm toàn bộ thang NDVI tương đối dịch dương một lượng không đổi "
-        "(khoảng +0,13 đến +0,18 đơn vị, khiến vật xám trung tính có NDVI_tđ = +0,217 thay vì ~0). Nếu kiểm tra chéo bằng cách lấy tấm tham chiếu xám "
-        "đặt phía trên làm mốc chuẩn hóa, độ dịch này biến mất và toàn bộ thang đo dịch xuống đúng 0,136 đơn vị (khi đó Lá tươi = +0,144; Vật xám = +0,084; "
-        "Bìa xanh = +0,082 < 0,10; Đất = +0,054 < 0,10; Cây nhựa = +0,029 < 0,10; Lá khô = -0,009), trong khi khoảng cách Δ giữa các vật thể giữ nguyên bất biến.",
+        "Thứ nhất — Đặc tính phổ của bộ tấm tham chiếu tự chế (bìa foam trắng & giấy in xám #808080): ",
+        "Theo hồ sơ vật liệu xác minh (assets/Ảnh tấm tham chiếu/Mô tả.md), tấm trắng REF_WHITE_01 là bìa foam (formex) trắng mặt giấy mờ "
+        "dày 4 mm (37 × 37 cm — xếp loại 'dùng tạm' theo Phương án B, chưa kiểm chứng hàm lượng chất tăng trắng quang học OBA trên mặt giấy), "
+        f"còn tấm xám REF_GRAY_01 là giấy cứng mờ khổ A4 in phủ màu xám #808080. Trên ảnh {prim_id}, tấm trắng có DN vùng nhìn thấy cao hơn rõ rệt "
+        f"so với NIR (DN_Red ≈ {w_stat['dn_red_mean']:.0f}, DN_Green ≈ {w_stat['dn_green_mean']:.0f} so với DN_NIR ≈ {w_stat['dn_nir_mean']:.0f}), "
+        f"đồng thời mực in màu #808080 tối ưu cho thị giác RGB có đặc tính phản xạ NIR khác với túi vải xám — giải thích tại sao hai vật trung tính "
+        f"cho NDVI tương đối khác nhau ({r_tx['ndvi_rel_mean']:+.4f} vs {by_key['tam_xam']['ndvi_rel_mean']:+.4f}). "
+        "Nhóm khuyến nghị nâng cấp tấm trắng sang tấm nhựa PTFE trắng mờ dày ≥ 3 mm theo lựa chọn ưu tiên của Phương án B.",
     )
     add_bullet_tnr(
         doc,
-        "Thứ hai — Hiện tượng nhiễu chéo kênh (Crosstalk) trên cảm biến Bayer đơn của Survey3 RGN: ",
-        "Theo mục 4 tài liệu 02-Kien-thuc-nen-tang.md, camera Survey3 dùng một cảm biến CMOS Bayer RGB duy nhất (Sony IMX117) "
-        "kết hợp kính lọc hai đỉnh truyền qua (660 nm và 850 nm). Các điểm ảnh 'Đỏ' trên cảm biến Bayer cũng nhạy một phần với cận hồng ngoại 850 nm "
-        "khiến một phần năng lượng NIR rò sang kênh Red, làm mẫu số (NIR + Red) tăng và tử số (NIR − Red) bị nén lại (trên dữ liệu DN thô chưa chuẩn hóa, "
-        "tất cả các vật thể kể cả lá tươi đều có DN_NIR < DN_Red, tức NDVI thô mang dấu âm). Bước chuẩn hóa theo tấm tham chiếu đã khử được độ lệch "
-        "độ nhạy giữa hai kênh, nhưng chưa khử ma trận crosstalk 3×3 của nhà sản xuất nên NDVI tương đối của lá tươi dừng ở +0,274 thay vì 0,7 – 0,9.",
+        f"Thứ hai — Nguyên nhân vật lý của hiện tượng nhiễu chéo kênh (NIR → Red) và thử nghiệm M2.6 (experimental) trên {prim_id}: ",
+        f"Trên ảnh {prim_id} (trước M2.6), lá tươi có Red_tđ = {r_ft['r_rel_mean']:.4f} gần bằng (thậm chí cao hơn) Green_tđ = {r_ft['g_rel_mean']:.4f} "
+        f"(G_tđ/R_tđ = {r_ft['g_rel_mean']/r_ft['r_rel_mean']:.2f}), trong khi theo sinh lý thực vật diệp lục hấp thụ mạnh ánh sáng đỏ 660 nm nên Red_tđ phải thấp hơn Green_tđ rõ rệt. "
+        "Nguyên nhân vật lý nằm ở cấu tạo phần cứng 1-chip Bayer của MAPIR Survey3W RGN: cảm biến CMOS Sony IMX117 vốn thiết kế cho ánh sáng nhìn thấy (400–700 nm); "
+        "khi bỏ kính lọc IR-cut và lắp kính lọc 3 dải RGN (550 / 660 / 850 nm), màng lọc màu Bayer trên pixel Red và Green gần như trở nên trong suốt đối với tia NIR 850 nm. "
+        "Vì lá tươi hấp thụ rất mạnh Red (~5% phản xạ) nhưng phản xạ rất mạnh NIR (~45–50%), năng lượng NIR 850 nm xuyên qua kính lọc RGN sẽ rò trực tiếp vào pixel Red theo mô hình "
+        "R_đo ≈ R_thật(660 nm) + α·NIR(850 nm), kéo Red_tđ tăng giả, làm tử số (NIR − Red) thu hẹp và mẫu số (NIR + Red) tăng lên → nén mạnh dải NDVI tương đối. "
+        "Nhóm đã chạy khảo sát thử nghiệm M2.6 dạng tuyến tính R_corr = max(R − α·NIR, 1) (được gắn nhãn experimental, không thay thế dữ liệu gốc do chưa có ma trận hiệu chuẩn 3×3 từ mục tiêu phổ chuẩn). "
+        "Bảng chi tiết đầy đủ cho α = 0,00 đến 0,40 được xuất trong file lab3_m26_crosstalk_experimental.csv và sheet Thu_nghiem_M26_Experimental của Excel.",
     )
+
+    m26_sweep = results.get("m26_crosstalk_experimental", {}).get("sweep", [])
+    if m26_sweep:
+        m_tbl = doc.add_table(rows=len(m26_sweep) + 1, cols=7)
+        m_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        set_table_borders(m_tbl)
+        m_hdrs = ["α (M2.6)", "Trạng thái", "R_tđ lá tươi", "G_tđ / R_tđ", "NDVI lá tươi", "NDVI túi xám", "Δ(Lá - Xám)"]
+        for ci, ht in enumerate(m_hdrs):
+            style_table_cell(m_tbl.rows[0].cells[ci], ht, size_pt=9.5, bold=True, color_rgb=(255, 255, 255), bg_hex="283593")
+        for ri, mr in enumerate(m26_sweep, 1):
+            m_vals = [
+                f"{mr['alpha']:.2f}", mr["status"], f"{mr['la_tuoi_r_rel']:.4f}",
+                f"{mr['la_tuoi_g_over_r']:.3f}", f"{mr['ndvi_la_tuoi']:+.4f}",
+                f"{mr['ndvi_tui_xam']:+.4f}", f"{mr['gap_fresh_vs_gray']:+.4f}",
+            ]
+            for ci, mv in enumerate(m_vals):
+                style_table_cell(m_tbl.rows[ri].cells[ci], mv, size_pt=9.5, bold=(ci in (0, 3, 6)), align=WD_ALIGN_PARAGRAPH.CENTER)
+        add_para_tnr(doc, space_after=4)
 
     # --- MỤC 6 ---
     add_heading_tnr(doc, "6. Kết luận và Khuyến nghị cho các bài Lab tiếp theo", level=1)
-    add_bullet_tnr(
-        doc,
-        "Kết luận nghiệm thu Lab 3: ",
-        f"Thí nghiệm đạt đầy đủ các tiêu chí nghiệm thu của Lab 3 theo Phương án B. Chuẩn hóa theo tấm tham chiếu trắng tự chế trên dữ liệu RAW 12-bit "
-        f"cho thấy Lá cây tươi đạt NDVI tương đối cao nhất bảng ({r_ft['ndvi_rel_mean']:+.4f}), cao hơn hẳn Lá cây khô ({r_lk['ndvi_rel_mean']:+.4f}, "
-        f"chênh lệch Δ = {chk['gap_fresh_dry']:+.4f}) và tách biệt rõ rệt với Cây nhựa giả màu xanh ({r_fk['ndvi_rel_mean']:+.4f}, chênh lệch "
-        f"Δ = {chk['gap_fresh_fake']:+.4f}); trong khi đó Cây nhựa giả ({r_fk['ndvi_rel_mean']:+.4f}) và Bìa màu xanh lá ({r_bx['ndvi_rel_mean']:+.4f}) "
-        f"nằm hoàn toàn trong vùng giá trị của Đất ({r_dt['ndvi_rel_mean']:+.4f}), Vật xám trung tính ({r_tx['ndvi_rel_mean']:+.4f}) và Nền gạch ({r_ng['ndvi_rel_mean']:+.4f}).",
+    soil_phrase = (
+        f", mẫu Đất ({r_dt['ndvi_rel_mean']:+.4f})" if r_dt is not None else " (mẫu Đất trên ảnh cũ bị loại do cháy sáng)"
     )
     add_bullet_tnr(
         doc,
-        "Bài học rút ra từ dữ liệu thực địa ngày 17/11/2026 cho Lab 2B, Lab 4 và Lab 5: ",
-        "(1) Khi chụp ngoài nắng trực tiếp tại Đà Nẵng ở ISO 100, tốc độ màn trập 1/125 giây làm cháy sáng tấm tham chiếu trắng (như đã xảy ra ở "
-        "các ảnh lab3_01 đến lab3_07); cần tăng tốc độ màn trập lên 1/250s – 1/500s và kiểm tra ngay bằng script đọc RAW để DN của tấm trắng "
-        "luôn dưới 3276 DN (80% mức tối đa). (2) Luôn chụp thêm 1 ảnh đậy nắp ống kính ở đầu mỗi phiên chụp để đo chính xác DN_nền_tối.",
+        f"Kết luận Lab 3 trên ảnh chuẩn {prim_id}: ",
+        f"Trên ảnh chuẩn {prim_id} ({prim_diag['shutter']}, ISO {prim_diag['iso']}, 0% bão hòa), "
+        f"thứ tự vật lý đúng chiều: Lá cây tươi đạt NDVI tương đối cao nhất bảng ({r_ft['ndvi_rel_mean']:+.4f}), cao hơn Lá cây khô "
+        f"({r_lk['ndvi_rel_mean']:+.4f}, Δ = {chk['gap_fresh_dry']:+.4f}) và Cây nhựa giả màu xanh ({r_fk['ndvi_rel_mean']:+.4f}, Δ = {chk['gap_fresh_fake']:+.4f}); "
+        f"Cây nhựa giả và Bìa xanh lá ({r_bx['ndvi_rel_mean']:+.4f}) nằm trong nhóm vật không sống cùng Nền gạch ({r_ng['ndvi_rel_mean']:+.4f}), "
+        f"Túi vải xám ({r_tx['ndvi_rel_mean']:+.4f}){soil_phrase}. "
+        f"Nhóm ghi nhận trung thực khoảng cách Lá tươi – Túi vải xám (Δ = {chk['gap_fresh_gray']:+.4f}) chịu ảnh hưởng của nhiễu chéo kênh RGN và tấm trắng foam tự chế.",
+    )
+    add_bullet_tnr(
+        doc,
+        "Bài học rút ra cho Lab 2B, Lab 4 và Lab 5: ",
+        "(1) Trước mọi phiên chụp chính thức phải kiểm tra nhanh dữ liệu RAW tấm trắng đảm bảo dưới 80% mức tối đa (~3158 DN) trên cả 3 kênh để tránh cháy sáng. "
+        "(2) Luôn chụp kèm 1 ảnh đậy nắp ống kính ở đúng cùng tốc độ màn trập và ISO của phiên chụp để đo chính xác DN_nền_tối (~7,7 DN). "
+        "(3) Ưu tiên nâng cấp tấm trắng sang PTFE trắng mờ dày ≥ 3 mm để giảm độ lệch phổ giữa vùng nhìn thấy và NIR.",
     )
 
     try:

@@ -43,9 +43,12 @@ def main() -> None:
     print(f"1. Đọc cấu hình và giải mã dữ liệu RAW 12-bit từ: {config_path}")
     results = run_analysis(config_path)
 
-    out_dir = (config_path.parent.parent / "output").resolve()
-    excel_path = out_dir / "Bao_cao_so_lieu_Lab3.xlsx"
-    word_path = out_dir / "Bao_cao_Lab3_Cay_that_vs_Cay_gia.docx"
+    import json
+    with open(config_path, "r", encoding="utf-8") as f:
+        cfg_raw = json.load(f)
+    out_dir = (config_path.parent.parent / cfg_raw.get("output_dir", "output")).resolve()
+    excel_path = out_dir / cfg_raw.get("report_excel_name", "Bao_cao_so_lieu_Lab3.xlsx")
+    word_path = out_dir / cfg_raw.get("report_word_name", "Bao_cao_Lab3_Cay_that_vs_Cay_gia.docx")
 
     print(f"2. Xuất bảng số liệu Excel (Times New Roman): {excel_path}")
     build_excel_report(results, excel_path)
@@ -72,18 +75,26 @@ def main() -> None:
     v_dry = by_key["la_kho"]["ndvi_rel_mean"]
     v_fake = by_key["cay_nhua"]["ndvi_rel_mean"]
     v_card = by_key["bia_xanh"]["ndvi_rel_mean"]
-    v_soil = by_key["dat"]["ndvi_rel_mean"]
+    v_soil = by_key["dat"]["ndvi_rel_mean"] if "dat" in by_key else None
+    v_tile = by_key["nen_gach"]["ndvi_rel_mean"]
     v_gray = by_key["tui_xam"]["ndvi_rel_mean"]
 
+    ref_str = (
+        f"Đất ({v_soil:+.4f}, |Δ| = {chk['diff_fake_soil']:.4f})"
+        if v_soil is not None
+        else f"Nền gạch ({v_tile:+.4f}, |Δ| = {chk['diff_fake_soil']:.4f}; mẫu Đất trên lab3_05 bị loại do cháy sáng)"
+    )
+    dk = results["dark_level"]
     print(
-        f"Đánh giá tiêu chí Phương án B (tính động từ dữ liệu RAW, chuẩn hóa theo Tấm tham chiếu trắng):\n"
+        f"Đánh giá tiêu chí nội bộ Phương án B (dark={dk.get('mode')}: R={dk['red']:.1f}/G={dk['green']:.1f}/NIR={dk['nir']:.1f} DN, chuẩn hóa theo Tấm trắng):\n"
         f"  - Lá cây tươi ({v_fresh:+.4f}) > Lá cây khô ({v_dry:+.4f}) "
-        f"với khoảng cách Δ = {chk['gap_fresh_dry']:+.4f} (yêu cầu >= 0.10)\n"
+        f"với khoảng cách Δ = {chk['gap_fresh_dry']:+.4f} (ngưỡng nội bộ >= 0.10)\n"
         f"  - Lá cây tươi ({v_fresh:+.4f}) > Cây nhựa giả ({v_fake:+.4f}) "
-        f"với khoảng cách Δ = {chk['gap_fresh_fake']:+.4f} (yêu cầu >= 0.10)\n"
-        f"  - Cây nhựa giả ({v_fake:+.4f}) nằm sát mức Đất ({v_soil:+.4f}, |Δ| = {chk['diff_fake_soil']:.4f}) "
-        f"& Bìa xanh lá ({v_card:+.4f}) nằm sát mức Vật xám ({v_gray:+.4f}, |Δ| = {chk['diff_card_gray']:.4f})\n"
-        f"  => KẾT LUẬN CHUNG: {'ĐẠT YÊU CẦU NGHIỆM THU LAB 3' if chk['overall_pass'] else 'KHÔNG ĐẠT'}"
+        f"với khoảng cách Δ = {chk['gap_fresh_fake']:+.4f} (ngưỡng nội bộ >= 0.10)\n"
+        f"  - Cây nhựa giả ({v_fake:+.4f}) nằm sát {ref_str} "
+        f"& Bìa xanh lá ({v_card:+.4f}) nằm sát Vật xám ({v_gray:+.4f}, |Δ| = {chk['diff_card_gray']:.4f})\n"
+        f"  - Lưu ý: Khoảng cách Lá tươi vs Túi vải xám = {chk['gap_fresh_gray']:+.4f} còn hẹp (xem thêm M2.6 experimental).\n"
+        f"  => TỔNG HỢP PHƯƠNG ÁN B: {'ĐẠT thứ tự & phân nhóm Phương án B (biên độ còn hẹp do crosstalk RGN & tấm foam)' if chk['overall_pass'] else 'KHÔNG ĐẠT'}"
     )
     print("=" * 88)
 
