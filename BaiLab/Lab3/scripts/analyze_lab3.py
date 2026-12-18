@@ -43,41 +43,18 @@ plt.rcParams["axes.unicode_minus"] = False
 
 def extract_exif_info(jpg_path: Path) -> dict[str, Any]:
     """Đọc thông số EXIF cơ bản và tọa độ GPS từ file JPG đi kèm."""
-    info: dict[str, Any] = {
-        "datetime": "",
-        "make": "MAPIR",
-        "model": "Survey3W_RGN",
-        "serial": "Svy325210289",
-        "exposure_s": 0.008,
-        "shutter_str": "1/125 s",
-        "iso": 100,
-        "f_number": 2.8,
-        "focal_mm": 3.37,
-        "exposure_mode": "Manual (1)",
-        "gps_lat": 16.077968,
-        "gps_lon": 108.213053,
-        "gps_alt_m": 5.0,
-    }
-    if not jpg_path.exists():
-        return info
-    try:
-        with Image.open(jpg_path) as im:
-            ex = im.getexif()
-            info["datetime"] = str(ex.get(306, ""))
-            info["make"] = str(ex.get(271, "MAPIR")).strip()
-            info["model"] = str(ex.get(272, "Survey3W_RGN")).strip()
-            ie = ex.get_ifd(0x8769)
-            if ie:
-                exp = float(ie.get(33434, 0.008))
-                info["exposure_s"] = exp
-                info["shutter_str"] = f"1/{int(round(1.0 / exp))} s" if exp > 0 else ""
-                info["iso"] = int(ie.get(34855, 100))
-                info["f_number"] = float(ie.get(33437, 2.8))
-                info["focal_mm"] = float(ie.get(37386, 3.37))
-                ser = ie.get(42033, "Svy325210289")
-                if isinstance(ser, bytes):
-                    ser = ser.decode("utf-8", errors="ignore")
-                info["serial"] = str(ser).strip()
+    info = dict(gps_lat=None, gps_lon=None, gps_alt_m=None)
+    with Image.open(jpg_path) as im:
+        ex = im.getexif()
+        ie = ex.get_ifd(0x8769)
+        if ex.get(272) != "Survey3W_RGN" or not ie.get(33434) or not ie.get(34855):
+            raise ValueError(f"{jpg_path}: thiếu EXIF phơi sáng hoặc sai model RGN")
+        exp = float(ie[33434])
+        info.update(datetime=ie.get(36867, ex.get(306, "")), make=ex.get(271), model=ex[272],
+                    exposure_s=exp, shutter_str=f"1/{round(1/exp)} s", iso=int(ie[34855]),
+                    f_number=float(ie[33437]) if ie.get(33437) else None,
+                    serial=str(ie.get(42033, "")).strip())
+        try:
             gps = ex.get_ifd(0x8825)
             if gps and 2 in gps and 4 in gps:
                 lat_dms = gps[2]
@@ -90,9 +67,11 @@ def extract_exif_info(jpg_path: Path) -> dict[str, Any]:
                     lon = -lon
                 info["gps_lat"] = round(lat, 6)
                 info["gps_lon"] = round(lon, 6)
-                info["gps_alt_m"] = float(gps.get(6, 5.0))
-    except Exception:
-        pass
+                info["gps_alt_m"] = float(gps[6]) if 6 in gps else None
+        except (KeyError, ValueError, TypeError, ZeroDivisionError, IndexError):
+            info["gps_lat"] = info["gps_lon"] = None
+    info["gps_text"] = (f"{info['gps_lat']:.6f}, {info['gps_lon']:.6f}"
+                        if info["gps_lat"] and info["gps_lon"] else "Thiếu GPS hoặc tọa độ bằng 0")
     return info
 
 
@@ -266,23 +245,14 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
         white_sat = rois_data[white_key]["sat_frac_max"] if has_white else 1.0
         white_over80 = rois_data[white_key]["over80_frac_max"] if has_white else 1.0
 
-        if has_white and white_sat <= cfg["camera"]["max_clipped_frac_reference"]:
+        if has_white and white_over80 == 0 and white_sat <= cfg["camera"]["max_clipped_frac_reference"]:
             status = "ĐẠT (Ảnh chuẩn chính)" if img_id == primary_id else "ĐẠT"
             usable = True
-            reason = (
-                f"Có tấm tham chiếu trong khung hình; tỷ lệ điểm ảnh chạm ngưỡng bão hòa (3940 DN) = "
-                f"{white_sat*100:.2f}% (0% trên Red & NIR); tất cả các mẫu vật thể đều nằm trong vùng tuyến tính."
-            )
+            reason = f"Tấm trắng dưới ngưỡng 80%, tỷ lệ bão hòa {white_sat:.2%}."
         elif has_white:
-            status = "LOẠI (Tấm tham chiếu cháy sáng)"
+            status = "LOẠI (QC tấm trắng)"
             usable = False
-            w_d = rois_data[white_key]
-            reason = (
-                f"Chụp ngoài nắng gắt với cùng phơi sáng (1/125s, ISO 100): tấm tham chiếu bị bão hòa nặng "
-                f"(DN TB: R={w_d['dn_red_mean']:.0f}, G={w_d['dn_green_mean']:.0f}, NIR={w_d['dn_nir_mean']:.0f}; "
-                f"tới {white_sat*100:.1f}% pixel chạm trần 3947 DN, 100% vượt ngưỡng 80% = 3276 DN). "
-                f"Khi R và NIR cùng chạm trần 3947 DN, tỷ số NIR/Red của tấm trắng bị ép về 1,00 làm sai lệch phép chia."
-            )
+            reason = f"Tấm trắng ≥80% DN: {white_over80:.2%}, bão hòa: {white_sat:.2%}."
         else:
             dat_sat = rois_data.get("dat", {}).get("sat_frac_max", 0.0)
             sec_sat = rois_data.get(sec_key, {}).get("sat_frac_max", 0.0)
@@ -302,7 +272,7 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
             "shutter": ex["shutter_str"],
             "iso": ex["iso"],
             "f_number": ex["f_number"],
-            "gps": f"{ex['gps_lat']:.6f}°N, {ex['gps_lon']:.6f}°E",
+            "gps": ex["gps_text"],
             "scene": img_cfg["scene"],
             "frame_sat_red_pct": frame_sat_r * 100.0,
             "frame_sat_green_pct": frame_sat_g * 100.0,
@@ -324,6 +294,8 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
         "green": prim_w["dn_green_mean"] - dark["green"],
         "nir": prim_w["dn_nir_mean"] - dark["nir"],
     }
+    if min(denom_prim.values()) <= 0 or prim_w["over80_frac_max"] > 0:
+        raise ValueError("Ảnh chuẩn chính không đạt QC tấm trắng")
     prim_sec = prim_rois[sec_key]
     sec_rel_refl = {
         "red": (prim_sec["dn_red_mean"] - dark["red"]) / denom_prim["red"],
@@ -413,10 +385,10 @@ def run_analysis(config_path: Path) -> dict[str, Any]:
         d = dict(raw_stats_by_img[src_img_id][obj_key])
         d["source_image"] = src_img_id
         # Kiểm tra QC cho cả ROI mục tiêu và tham chiếu phụ (nếu nối ảnh)
-        ref_ok = True
+        ref_ok = raw_stats_by_img[src_img_id].get(white_key, {}).get("over80_frac_max") == 0
         if white_key not in raw_stats_by_img[src_img_id]:
             sec_roi = raw_stats_by_img[src_img_id].get(sec_key, {})
-            ref_ok = bool(sec_roi.get("roi_usable", False))
+            ref_ok = bool(sec_roi.get("roi_usable", False) and prim_sec["roi_usable"])
         if d.get("roi_usable", False) and ref_ok:
             summary_rows.append(d)
             used_pairs.add((src_img_id, obj_key))
@@ -572,7 +544,7 @@ def run_m26_crosstalk_experiment(
     dark: dict[str, float],
     prim_rois: dict[str, Any],
     white_key: str,
-    alphas: tuple[float, ...] = (0.00, 0.10, 0.20, 0.30, 0.40),
+    alphas: tuple[float, ...] = (0.00,),
     image_id: str = "lab3_08",
 ) -> dict[str, Any]:
     """Thử nghiệm M2.6 (experimental): khử rò NIR sang kênh Red dạng tuyến tính R_corr = R - alpha * NIR trên lab3_08."""
@@ -620,7 +592,7 @@ def run_m26_crosstalk_experiment(
         sweep_rows.append(row)
 
     return {
-        "status": "experimental",
+        "status": "baseline_only" if len(sweep_rows) == 1 else "experimental",
         "image": image_id,
         "model": "R_corr = max(R_dark_sub - alpha * NIR_dark_sub, 1.0)",
         "warning": (
@@ -886,7 +858,7 @@ def generate_all_figures(
         axes[0].hist(px01_w["red"], bins=bins, alpha=0.65, color="#E53935", label="Red (660 nm)")
         axes[0].hist(px01_w["green"], bins=bins, alpha=0.65, color="#43A047", label="Green (550 nm)")
         axes[0].hist(px01_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label="NIR (850 nm)")
-        axes[0].axvline(3158, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng 80% trần hiệu dụng (3158 DN)")
+        axes[0].axvline(3276, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng 80% mức tối đa 12-bit (3276 DN)")
         axes[0].axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
         axes[0].set_title("(a) Ảnh lab3_01 (ngoài nắng gắt): Tấm trắng CHÁY SÁNG ở cả 3 kênh", fontsize=10.5, fontweight="bold")
         axes[0].set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
@@ -903,12 +875,12 @@ def generate_all_figures(
             fontsize=12.0, fontweight="bold", y=0.98
         )
         bins = np.linspace(0, 4050, 85)
-        ax_ok.set_title("Phân bố DN 3 kênh trên ROI tấm trắng (hoàn toàn dưới ngưỡng 80% = 3158 DN, 0% bão hòa)", fontsize=10.5, fontweight="bold")
+        ax_ok.set_title("Phân bố DN 3 kênh trên ROI tấm trắng (hoàn toàn dưới ngưỡng 80% = 3276 DN, 0% bão hòa)", fontsize=10.5, fontweight="bold")
 
     ax_ok.hist(px_prim_w["red"], bins=bins, alpha=0.65, color="#E53935", label=f"Red (TB = {np.mean(px_prim_w['red']):.0f} DN)")
     ax_ok.hist(px_prim_w["green"], bins=bins, alpha=0.65, color="#43A047", label=f"Green (TB = {np.mean(px_prim_w['green']):.0f} DN)")
     ax_ok.hist(px_prim_w["nir"], bins=bins, alpha=0.65, color="#8E24AA", label=f"NIR (TB = {np.mean(px_prim_w['nir']):.0f} DN)")
-    ax_ok.axvline(3158, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng kiểm soát 80% (3158 DN)")
+    ax_ok.axvline(3276, color="orange", linestyle="--", linewidth=1.5, label="Ngưỡng kiểm soát 80% (3276 DN)")
     ax_ok.axvline(3947, color="black", linestyle="-", linewidth=1.8, label="Trần bão hòa cảm biến (3947 DN)")
     ax_ok.set_xlabel("Giá trị số thô DN (12-bit RAW)", fontsize=10)
     ax_ok.set_ylabel("Số lượng điểm ảnh", fontsize=10)

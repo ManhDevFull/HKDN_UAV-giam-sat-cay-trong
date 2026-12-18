@@ -28,6 +28,12 @@ Quy trình này chuẩn hóa các bước thu thập, đặt tên, lưu trữ v�
 2. Tránh để bóng người, bóng lá hoặc bóng giá đỡ đổ lên tấm trắng và vùng ROI của cây.
 3. Nên chụp vào khung giờ ánh sáng ổn định; tránh chụp lúc mây che/mở đột ngột liên tục.
 
+**Kiểm tra bắt buộc trước phiên chính thức**
+
+- Chỉnh đồng hồ giờ Việt Nam UTC+7 rồi giữ cố định. Thử dưới nắng mạnh nhất với ISO 100 và một dải tốc độ như 1/500, 1/1000, 1/2000 s. Ghi lại thông số và ánh sáng thực tế.
+- [Kiểm tra ROI tấm trắng](BaiLab/README.md) trên RAW. Chọn thiết lập giữ DN dưới 80% ở cả ba kênh. Nếu chưa đạt, thử lại trước khi chụp chính thức.
+- Giữ một thiết lập cho cả ba phiên Lab 2B. Mỗi phiên chụp riêng ảnh đậy nắp và ảnh tấm tham chiếu kèm JPG. Nếu phải đổi phơi sáng Lab 4, ghi ngày, lý do và tách chuỗi để đánh giá lại.
+
 ### Bước 3: Chụp ảnh thực địa
 1. Thực hiện chụp theo đúng kế hoạch ngày (tránh để trống ngày giữa đợt đo).
 2. Sau mỗi lần chụp, kiểm tra nhanh xem camera đã lưu đủ cả file `.RAW` và `.JPG`.

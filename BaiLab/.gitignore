@@ -18,6 +18,7 @@
 *.TIFF
 *.tiff
 *.md
+!/README.md
 
 # --- File nen dung luong lon ---
 *.rar
