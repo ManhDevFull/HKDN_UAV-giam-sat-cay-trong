@@ -50,11 +50,19 @@ class ValidationResult:
 
 
 def resolve_in_data(data_dir: Path, rel: str) -> Path:
-    """Resolve ``rel`` under ``data_dir`` and refuse anything outside it."""
+    """Resolve ``rel`` under ``data_dir`` and refuse anything outside it (supports merged session_*/ layout)."""
     data_dir = data_dir.resolve()
     p = (data_dir / rel).resolve()
     if data_dir not in p.parents:
         raise ValueError(f"PATH_OUTSIDE_DATA_DIR: {rel}")
+    if not p.exists():
+        # Tương thích ngược nếu captures_map.csv ghi raw/session_... hoặc jpg/session_... khi đã gộp thành session_...
+        norm_rel = rel.replace("\\", "/")
+        for prefix in ("raw/", "jpg/"):
+            if norm_rel.startswith(prefix):
+                alt = (data_dir / norm_rel[len(prefix):]).resolve()
+                if data_dir in alt.parents and alt.exists():
+                    return alt
     return p
 
 

@@ -1,0 +1,95 @@
+{
+  "lab": "Lab 3 (Lần 2) — Cây thật vs cây giả (Phương án B: tấm tham chiếu tự chế, 1 khung hình chuẩn đầy đủ 9 vật thể)",
+  "group_note": "Dữ liệu chụp ngày 16/12/2026, 10:28:37 (UTC+7), Đà Nẵng, camera MAPIR Survey3W RGN",
+  "raw_dir": "Anh_Lab3_lan2",
+  "output_dir": "output_lan2",
+  "report_excel_name": "Bao_cao_so_lieu_Lab3_Lan2.xlsx",
+  "report_word_name": "Bao_cao_Lab3_Cay_that_vs_Cay_gia_Lan2.docx",
+  "reference_type": "tu-che",
+  "weather": "Trời có nắng nhẹ, nhiều mây",
+  "temperature": "27 °C",
+
+  "camera": {
+    "model": "MAPIR Survey3W",
+    "filter": "RGN",
+    "bands_nm": {"red": 660, "green": 550, "nir": 850},
+    "max_dn": 4095,
+    "saturation_dn": 3940,
+    "exposure_limit_frac": 0.8,
+    "max_clipped_frac_reference": 0.001,
+    "max_clipped_frac_object": 0.01
+  },
+
+  "white_panel_info": {
+    "id": "REF_WHITE_01",
+    "material": "Bìa foam (formex) trắng mặt giấy mờ",
+    "thickness_mm": 4,
+    "dimensions_cm": "37 x 37",
+    "surface": "matte (giấy mờ, không bóng lóa, không xuyên sáng)",
+    "oba_verified": false,
+    "tier_option_b": "Dùng tạm (khuyến nghị nâng cấp sang PTFE trắng mờ dày >= 3 mm)",
+    "photo": "../../assets/Ảnh tấm tham chiếu/bia_foam_trang.jpg",
+    "note": "Đã xác minh vật liệu từ assets/Ảnh tấm tham chiếu/Mô tả.md; chưa kiểm chứng thành phần chất tăng trắng quang học (OBA)."
+  },
+
+  "gray_panel_info": {
+    "id": "REF_GRAY_01",
+    "material": "Giấy cứng bề mặt mờ khổ A4 in phủ màu xám trung tính #808080",
+    "dimensions_cm": "21 x 29.7",
+    "surface": "matte (giấy mờ)",
+    "photo": "../../assets/Ảnh tấm tham chiếu/the_xam.jpg",
+    "note": "Mực in màu #808080 tối ưu cho vùng nhìn thấy (RGB), có thể khác biệt phản xạ ở NIR 850 nm."
+  },
+
+  "dark": {
+    "_huong_dan": "Ảnh đậy nắp ống kính thật cùng ngày 16/12/2026, cùng thông số (1/60 s, ISO 100, Manual): R=7.70, G=7.64, NIR=7.62 DN.",
+    "mode": "frame",
+    "raw": "2026_1216_105224_001.RAW",
+    "values": [0, 0, 0]
+  },
+
+  "white_reference": "tam_trang",
+  "secondary_reference": "tui_xam",
+  "primary_image": "lab3_lan2_003",
+
+  "figure_crop": [100, 60, 1920, 1340],
+  "ndvi_display": {"vmin": 0.00, "vmax": 0.40, "cmap": "RdYlGn"},
+
+  "criteria": {
+    "min_gap_fresh_dry": 0.10,
+    "min_gap_fresh_fake": 0.10,
+    "max_fake_vs_nonliving_diff": 0.06
+  },
+
+  "objects": {
+    "tam_trang": {"label": "Tấm tham chiếu trắng (tự chế)", "group": "tham_chieu", "expected": "Mốc chuẩn hóa (= 0)", "color": "#E0E0E0"},
+    "tam_xam":   {"label": "Tấm tham chiếu xám (kiểm tra chéo)", "group": "khong_song", "expected": "Kiểm tra chéo (ổn định)", "color": "#9E9E9E"},
+    "la_tuoi":   {"label": "Lá cây tươi", "group": "song", "expected": "Cao nhất bảng (> lá khô & vật giả)", "color": "#1B5E20"},
+    "la_kho":    {"label": "Lá cây khô", "group": "kho", "expected": "Thấp hơn hẳn lá tươi", "color": "#A1887F"},
+    "cay_nhua":  {"label": "Cây nhựa giả màu xanh", "group": "gia", "expected": "Gần mức Đất & Vật xám", "color": "#7CB342"},
+    "bia_xanh":  {"label": "Bìa màu xanh lá", "group": "gia", "expected": "Gần mức Đất & Vật xám", "color": "#26A69A"},
+    "tui_xam":   {"label": "Vật xám trung tính (túi vải)", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#616161"},
+    "nen_gach":  {"label": "Nền gạch lát (đối chứng phụ)", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#8D6E63"},
+    "dat":       {"label": "Đất", "group": "khong_song", "expected": "Nhóm vật không sống", "color": "#6D4C41"}
+  },
+
+  "images": [
+    {
+      "id": "lab3_lan2_003",
+      "raw": "2026_1216_102836_003.RAW",
+      "jpg": "2026_1216_102837_004.JPG",
+      "scene": "Ánh sáng đều trên nền gạch lát; đủ cả 9 vật thể trong 1 khung hình (tấm trắng, tấm xám, lá tươi, lá khô, cây nhựa, bìa xanh, túi vải xám, đất, nền gạch), không bóng đổ, 0% cháy sáng",
+      "rois": {
+        "tam_trang": [[560, 1220, 1340, 1660]],
+        "tam_xam":   [[1080, 1860, 1480, 2500]],
+        "bia_xanh":  [[460, 1900, 880, 2540]],
+        "tui_xam":   [[460, 340, 1320, 920]],
+        "dat":       [[1780, 1520, 2120, 1860]],
+        "la_tuoi":   [[2360, 1140, 2480, 1280], [2620, 1120, 2740, 1280], [2340, 1500, 2520, 1620], [2700, 1480, 2900, 1600], [2720, 1980, 2900, 2100], [2400, 2140, 2520, 2240]],
+        "cay_nhua":  [[1880, 500, 1960, 580], [2100, 660, 2200, 740], [2240, 780, 2340, 880], [2420, 820, 2520, 900]],
+        "la_kho":    [[3140, 1020, 3220, 1100], [3320, 1240, 3400, 1340], [3120, 1440, 3200, 1540], [3140, 1660, 3220, 1760]],
+        "nen_gach":  [[2900, 200, 3400, 520]]
+      }
+    }
+  ]
+}

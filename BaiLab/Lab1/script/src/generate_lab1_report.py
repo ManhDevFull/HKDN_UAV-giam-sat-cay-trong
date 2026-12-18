@@ -24,24 +24,23 @@ import lab1_analyze as la  # noqa: E402
 def load_real_data():
     single_path = RESULTS_DIR / "ket_qua_single_shots.csv"
     interv_path = RESULTS_DIR / "ket_qua_20_anh.csv"
+    lan2_path = RESULTS_DIR / "ket_qua_anh_chup_2.csv"
     df_s = pd.read_csv(single_path)
     df_i = pd.read_csv(interv_path)
+    df_l2 = pd.read_csv(lan2_path) if lan2_path.exists() and lan2_path.stat().st_size > 0 else pd.DataFrame()
 
-    # Re-apply updated GPS validator so 0 deg 0' 0.00" A is classified accurately as LOI_GPS_KINH_DO_0
-    df_s["trang_thai_gps"] = [
-        la.check_gps_status(lat, lon)
-        for lat, lon in zip(df_s["exif_GPSLatitude"], df_s["exif_GPSLongitude"])
-    ]
-    df_i["trang_thai_gps"] = [
-        la.check_gps_status(lat, lon)
-        for lat, lon in zip(df_i["exif_GPSLatitude"], df_i["exif_GPSLongitude"])
-    ]
-    df_s.to_csv(single_path, index=False, encoding="utf-8-sig")
-    df_i.to_csv(interv_path, index=False, encoding="utf-8-sig")
-    return df_s, df_i
+    # Re-apply updated GPS validator so 0 deg 0' 0.00" A/N/E is classified accurately as LOI_GPS_KINH_DO_0
+    for df_cur, p_cur in [(df_s, single_path), (df_i, interv_path), (df_l2, lan2_path)]:
+        if not df_cur.empty:
+            df_cur["trang_thai_gps"] = [
+                la.check_gps_status(lat, lon)
+                for lat, lon in zip(df_cur["exif_GPSLatitude"], df_cur["exif_GPSLongitude"])
+            ]
+            df_cur.to_csv(p_cur, index=False, encoding="utf-8-sig")
+    return df_s, df_i, df_l2
 
 
-def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame):
+def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame, df_l2: pd.DataFrame | None = None):
     xlsx_path = LAB1_ROOT / "Lab1.xlsx"
     df_all = pd.concat([df_s, df_i], ignore_index=True)
     by_stem = {row["ma_anh"]: row for _, row in df_all.iterrows()}
@@ -57,8 +56,28 @@ def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame):
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    # 1. Update EXIF_GPS sheet
-    ws_exif = wb["EXIF_GPS"]
+    # 0. Đổi tên 3 sheet gốc của Lần 1 thêm đuôi "lần 1" (idempotent) và xóa sheet cũ thừa
+    rename_map = {
+        "So sánh RAW và JPG": "So sánh RAW và JPG lần 1",
+        "EXIF_GPS": "EXIF_GPS lần 1",
+        "RAW": "RAW lần 1",
+    }
+    for old_n, new_n in rename_map.items():
+        if old_n in wb.sheetnames and new_n not in wb.sheetnames:
+            wb[old_n].title = new_n
+        elif old_n in wb.sheetnames and new_n in wb.sheetnames:
+            del wb[old_n]
+    for obsolete in ("Tong_hop_QC_30_anh", "Anh_Chup_2"):
+        if obsolete in wb.sheetnames:
+            del wb[obsolete]
+
+    def _clean_xl(v):
+        if isinstance(v, str):
+            return "".join(ch for ch in v if ord(ch) >= 32).strip()
+        return v
+
+    # 1. Update EXIF_GPS lần 1 sheet
+    ws_exif = wb["EXIF_GPS lần 1"]
     ws_exif.cell(1, 9, "Trạng thái GPS (QC)").font = hdr_font
     ws_exif.cell(1, 9).fill = hdr_fill
     ws_exif.cell(1, 9).alignment = Alignment(horizontal="center", vertical="center")
@@ -87,8 +106,8 @@ def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame):
     ws_exif.column_dimensions["H"].width = 24
     ws_exif.column_dimensions["I"].width = 48
 
-    # 2. Update RAW sheet
-    ws_raw = wb["RAW"]
+    # 2. Update RAW lần 1 sheet
+    ws_raw = wb["RAW lần 1"]
     for col, title in [
         (9, "Tỷ lệ >= 80% (%)"),
         (10, "Tỷ lệ bão hòa (%)"),
@@ -142,32 +161,33 @@ def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame):
             "trích xuất metadata EXIF/GPS.",
         ),
         (
-            "3. Đánh giá phơi sáng ngoài nắng Đà Nẵng",
-            f"Thiết lập 1/125 s, ISO 100 BỊ CHÁY SÁNG khi chụp ngoài nắng trực tiếp: {n_sat_s + n_sat_i}/30 ảnh "
-            f"bị gắn cờ CHAY_SANG ({n_sat_s}/10 ảnh đơn và {n_sat_i}/20 ảnh intervalometer), thêm {n_warn}/30 ảnh "
-            "vượt ngưỡng cảnh báo 80% (3158 DN). Nhiều ảnh có P99 chạm trần 3947 DN: chaucay (4,52% bão hòa), "
-            "cotbetong (10,28%), oto (2,81%), post (1,44%), 010 (1,03%). Kết luận: KHÔNG dùng 1/125 s ngoài trời nắng; "
-            "cần tăng tốc độ màn trập lên dải 1/500 s – 1/2000 s (giữ ISO 100) và kiểm tra thực nghiệm bằng script RAW "
-            "sao cho tấm trắng < 80% (chưa thực hiện test dải tốc độ trong Lab 1, sẽ chốt chính thức khi làm lại Lab 2B).",
+            "3. Đánh giá phơi sáng & Kết luận theo điều kiện thời tiết",
+            f"• Lần 1 (17/11/2026 — ngoài trời nắng trực tiếp Đà Nẵng, 1/125 s, ISO 100): BỊ CHÁY SÁNG nặng với "
+            f"{n_sat_s + n_sat_i}/30 ảnh CHAY_SANG ({n_sat_s}/10 ảnh đơn, {n_sat_i}/20 ảnh intervalometer) và {n_warn}/30 ảnh "
+            "CANH_BAO_>80% (chaucay 4,52%, cotbetong 10,28%, oto 2,81%, post 1,44%, 010 1,03%).\n"
+            "• Lần 2 (16/12/2026 — thời tiết âm u, nhiều mây, không có nắng, nhiệt độ 26 °C, thử 3 tốc độ ở ISO 100): "
+            "1/500 s (11/11 OK nhưng quá tối, Mean=32,9 DN, P99 NIR=97 DN); 1/8 s (4/10 CHAY_SANG, P99 chạm 3947 DN, tới 19,76% >=80%); "
+            "1/30 s (8/11 OK, Mean=405,8 DN, P99 TB R/G/NIR=1561/1801/1092 DN, cân bằng tốt nhất).\n"
+            "• Kết luận: Tùy thuộc vào điều kiện thời tiết mà sẽ có các thiết lập máy phù hợp khác nhau; trong lần chụp Lần 2 này, "
+            "thiết lập máy phù hợp với thời tiết âm u, nhiều mây, không có nắng (26 °C) là Manual, ISO 100, tốc độ màn trập 1/30 s "
+            "(1/30 s – 1/60 s khi có tấm trắng). Khi chụp ngoài trời nắng gắt Đà Nẵng cần tăng lên 1/500 s – 1/2000 s và luôn kiểm tra RAW < 80% trước khi chụp.",
         ),
         (
-            "4. Bất thường GPS (2 ảnh kinh độ ≈ 0°)",
-            "28/30 ảnh có tọa độ hợp lệ tại khu vực Đà Nẵng (~16°04'39\"N, 108°12'46\"E). Tuy nhiên, có 2/20 ảnh "
-            "intervalometer bị lỗi kinh độ GPS về gần/bằng 0°: (1) 2026_1117_015252_012.JPG ghi kinh độ 0 deg 1' 51.60\" "
-            "(lệch từ 108°E) và (2) 2026_1117_015320_026.JPG ghi 0 deg 0' 0.00\" (mất lock kinh độ, lỗi ký tự bán cầu). "
-            "Ngoài ra, GPSAltitude ghi âm (18,4 m Below Sea Level) do GPS USB không có cảm biến áp suất. Khuyến nghị: "
-            "pipeline M1.3/M3 cần lọc tự động tọa độ ngoài vùng khảo sát.",
+            "4. Bất thường GPS (Lần 1 & Lần 2)",
+            "• Lần 1 (30 ảnh): 28/30 ảnh hợp lệ tại Đà Nẵng (~16°04'39\"N, 108°12'46\"E); có 2/20 ảnh intervalometer lỗi kinh độ ≈ 0°: "
+            "2026_1117_015252_012 (0 deg 1' 51.60\") và 2026_1117_015320_026 (0 deg 0' 0.00\" A). Độ cao GPS bị âm (18,4 m Below Sea Level).\n"
+            "• Lần 2 (32 ảnh): 30/32 ảnh hợp lệ; có 2 ảnh lỗi GPS = 0°: 2026_1216_083446_001 (ảnh thử sáng chưa fix vệ tinh) và "
+            "2026_1216_093534_053 (0 deg 0' 0.00\" 1 — mất lock kinh độ tạm thời). Pipeline M1.3/M3 cần lọc tự động tọa độ ngoài vùng khảo sát.",
         ),
         (
-            "5. Đồng hồ camera & Nhịp chụp intervalometer",
-            "EXIF DateTimeOriginal ghi 2026:11:17 01:24:02 – 01:53:48 (rạng sáng) dù chụp ngoài trời ban ngày → đồng hồ "
-            "camera chưa chỉnh về giờ Việt Nam (UTC+7), cần chỉnh cố định trước các lab sau. Ở chế độ intervalometer "
-            "đặt 2 giây, khoảng cách thực tế trong EXIF giữa 2 ảnh liên tiếp là 4 giây do thời gian ghi RAW+JPG (~2,75 giây/ảnh).",
+            "5. Đồng hồ camera (đã sửa UTC+7) & Nhịp chụp intervalometer",
+            "Lần 1 bị lệch giờ (EXIF ghi 01:24–01:53 dù chụp ban ngày). Đến Lần 2 (16/12/2026), đồng hồ camera ĐÃ ĐƯỢC CHỈNH VỀ ĐÚNG GIỜ VIỆT NAM (UTC+7), "
+            "xác minh trực tiếp qua EXIF (08:34:47 và 09:29:12–09:36:09). Ở chế độ intervalometer đặt 2 giây (Lần 1), khoảng cách thực tế là 4 giây/ảnh do tốc độ ghi RAW+JPG (~2,75 s).",
         ),
         (
             "6. Việc cần làm tiếp theo",
-            "(1) Chỉnh đồng hồ camera về giờ VN (UTC+7) và giữ cố định; (2) Chụp thử dải tốc độ màn trập 1/250, 1/500, "
-            "1/1000, 1/2000 s ngoài nắng trưa để chốt thiết lập không cháy sáng; (3) Đưa script Lab 1 và tài liệu lên repo Git.",
+            "(1) Giữ cố định đồng hồ UTC+7 đã chỉnh; (2) Khi trời nắng gắt trưa (11h–12h), chụp test dải 1/250–1/2000 s trên tấm trắng cho Lab 2B; "
+            "(3) Đưa toàn bộ script Lab 1 và tài liệu nhẹ lên repo Git (không commit .RAW/.JPG/.venv).",
         ),
     ]
     ws_kl.merge_cells("A1:B1")
@@ -191,14 +211,340 @@ def update_lab1_excel(df_s: pd.DataFrame, df_i: pd.DataFrame):
             c2.font = norm_font
             c1.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
             c2.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-            ws_kl.row_dimensions[idx].height = 78 if idx in (5, 6) else 56
+            ws_kl.row_dimensions[idx].height = 128 if idx == 5 else (96 if idx == 6 else 64)
         c1.border = border
         c2.border = border
 
     ws_kl.column_dimensions["A"].width = 34
     ws_kl.column_dimensions["B"].width = 96
-    wb.save(xlsx_path)
-    print(f"Updated Excel: {xlsx_path}")
+
+    # 3b. Tạo/cập nhật 3 sheet riêng cho Lần chụp 2 (So sánh RAW và JPG, EXIF_GPS, RAW)
+    for s2_name in ("So sánh RAW và JPG lần chụp 2", "EXIF_GPS lần chụp 2", "RAW lần chụp 2"):
+        if s2_name in wb.sheetnames:
+            del wb[s2_name]
+
+    if df_l2 is not None and not df_l2.empty:
+        # Sheet: So sánh RAW và JPG lần chụp 2
+        ws_cmp2 = wb.create_sheet(title="So sánh RAW và JPG lần chụp 2")
+        cmp2_headers = [
+            "STT", "Tên RAW", "Tên JPG", "Dung lượng RAW", "Dung lượng JPG",
+            "Shape RAW", "Kích thước JPG", "Dtype RAW", "Bit depth RAW", "Bit depth JPG",
+        ]
+        for ci, ht in enumerate(cmp2_headers, start=1):
+            c = ws_cmp2.cell(1, ci, ht)
+            c.font = hdr_font
+            c.fill = hdr_fill
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            c.border = border
+        ws_cmp2.row_dimensions[1].height = 26
+        for idx2, (_, row) in enumerate(df_l2.iterrows(), start=1):
+            raw_mb = f"{float(row['dung_luong_raw_byte']) / (1024 * 1024):.2f} MB"
+            jpg_mb = f"{float(row['dung_luong_jpg_byte']) / (1024 * 1024):.2f} MB"
+            vals = [
+                idx2,
+                _clean_xl(str(row["ten_raw"])),
+                _clean_xl(str(row["ten_jpg"])),
+                raw_mb,
+                jpg_mb,
+                _clean_xl(str(row["raw_kich_thuoc_ma_tran"])),
+                _clean_xl(str(row["jpg_kich_thuoc_ma_tran"])),
+                _clean_xl(str(row["raw_kieu_du_lieu"])),
+                "12-bit",
+                "8-bit/kênh (3 kênh RGB)",
+            ]
+            for ci, v in enumerate(vals, start=1):
+                c = ws_cmp2.cell(idx2 + 1, ci, v)
+                c.font = norm_font
+                c.border = border
+                c.alignment = Alignment(horizontal="left" if ci in (2, 3) else "center", vertical="center")
+        for ci, w in enumerate([6, 28, 28, 16, 16, 16, 18, 12, 14, 24], start=1):
+            ws_cmp2.column_dimensions[openpyxl.utils.get_column_letter(ci)].width = w
+
+        # Sheet: EXIF_GPS lần chụp 2
+        ws_exif2 = wb.create_sheet(title="EXIF_GPS lần chụp 2")
+        exif2_headers = [
+            "Tên file", "Định dạng", "DateTimeOriginal", "GPSLatitude", "GPSLongitude",
+            "ISO", "ExposureTime", "Có tọa độ?", "Trạng thái GPS (QC)",
+        ]
+        for ci, ht in enumerate(exif2_headers, start=1):
+            c = ws_exif2.cell(1, ci, ht)
+            c.font = hdr_font
+            c.fill = hdr_fill
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            c.border = border
+        ws_exif2.row_dimensions[1].height = 26
+        for idx2, (_, row) in enumerate(df_l2.iterrows(), start=1):
+            status = _clean_xl(str(row["trang_thai_gps"]))
+            lat_s = _clean_xl(str(row["exif_GPSLatitude"]))
+            lon_s = _clean_xl(str(row["exif_GPSLongitude"]))
+            if status == "HOP_LE":
+                has_gps = "Có"
+                qc_gps_txt = "Hợp lệ (Đà Nẵng)"
+            else:
+                has_gps = "Có (Lỗi kinh độ ≈ 0°)"
+                qc_gps_txt = f"LỖI GPS: {status} ({lon_s})"
+            vals = [
+                _clean_xl(str(row["ten_jpg"])),
+                _clean_xl(str(row["jpg_dinh_dang"])),
+                _clean_xl(str(row["exif_DateTimeOriginal"])),
+                lat_s,
+                lon_s,
+                int(row["exif_ISO"]),
+                _clean_xl(str(row["exif_ExposureTime"])),
+                has_gps,
+                qc_gps_txt,
+            ]
+            for ci, v in enumerate(vals, start=1):
+                c = ws_exif2.cell(idx2 + 1, ci, v)
+                c.font = norm_font
+                c.border = border
+                c.alignment = Alignment(horizontal="left" if ci in (1, 9) else "center", vertical="center")
+            if status == "HOP_LE":
+                ws_exif2.cell(idx2 + 1, 9).fill = ok_fill
+            else:
+                ws_exif2.cell(idx2 + 1, 8).fill = err_fill
+                ws_exif2.cell(idx2 + 1, 9).fill = err_fill
+        for ci, w in enumerate([28, 12, 22, 22, 24, 8, 14, 24, 46], start=1):
+            ws_exif2.column_dimensions[openpyxl.utils.get_column_letter(ci)].width = w
+
+        # Sheet: RAW lần chụp 2
+        ws_raw2 = wb.create_sheet(title="RAW lần chụp 2")
+        raw2_headers = [
+            "Tên RAW", "Shape", "Dtype", "Min", "Max", "Mean", "P01", "P99",
+            "Tỷ lệ >= 80% (%)", "Tỷ lệ bão hòa (%)", "Trạng thái phơi sáng (QC)",
+        ]
+        for ci, ht in enumerate(raw2_headers, start=1):
+            c = ws_raw2.cell(1, ci, ht)
+            c.font = hdr_font
+            c.fill = hdr_fill
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            c.border = border
+        ws_raw2.row_dimensions[1].height = 26
+        for idx2, (_, row) in enumerate(df_l2.iterrows(), start=1):
+            qc = _clean_xl(str(row["raw_trang_thai_phoi_sang"]))
+            vals = [
+                _clean_xl(str(row["ten_raw"])),
+                _clean_xl(str(row["raw_kich_thuoc_ma_tran"])),
+                _clean_xl(str(row["raw_kieu_du_lieu"])),
+                int(row["raw_min"]),
+                int(row["raw_max"]),
+                round(float(row["raw_trung_binh"]), 2),
+                int(row["raw_phan_vi_1"]),
+                int(row["raw_phan_vi_99"]),
+                round(float(row["raw_ty_le_ge_80pct"]), 2),
+                round(float(row["raw_ty_le_bao_hoa_pct"]), 2),
+                qc,
+            ]
+            for ci, v in enumerate(vals, start=1):
+                c = ws_raw2.cell(idx2 + 1, ci, v)
+                c.font = norm_font
+                c.border = border
+                c.alignment = Alignment(horizontal="left" if ci == 1 else "center", vertical="center")
+            ws_raw2.cell(idx2 + 1, 11).fill = err_fill if qc == "CHAY_SANG" else (warn_fill if "CANH_BAO" in qc else ok_fill)
+        for ci, w in enumerate([28, 16, 10, 8, 8, 12, 8, 8, 18, 18, 26], start=1):
+            ws_raw2.column_dimensions[openpyxl.utils.get_column_letter(ci)].width = w
+
+    # 4. Create/replace unified all-images QC summary sheet (Lần 1 + Lần 2)
+    sheet_qc_name = "Tong_hop_QC_Tat_ca"
+    if sheet_qc_name in wb.sheetnames:
+        del wb[sheet_qc_name]
+    ws_qc = wb.create_sheet(title=sheet_qc_name)
+
+    qc_headers = [
+        "Tên ảnh",
+        "Bộ ảnh",
+        "Shutter",
+        "ISO",
+        "P99 Red (B00)",
+        "P99 Green (B01/10)",
+        "P99 NIR (B11)",
+        "GPS (Lat, Lon)",
+        "Trạng thái GPS",
+        "QC Phơi sáng",
+    ]
+    for col_idx, h_text in enumerate(qc_headers, start=1):
+        c = ws_qc.cell(1, col_idx, h_text)
+        c.font = hdr_font
+        c.fill = hdr_fill
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = border
+    ws_qc.row_dimensions[1].height = 28
+
+    tagged_frames = [
+        ("Lần 1 — Ảnh đơn (10)", df_s),
+        ("Lần 1 — Intervalometer (20)", df_i),
+    ]
+    if df_l2 is not None and not df_l2.empty:
+        tagged_frames.append((f"Lần 2 — Kiểm tra ({len(df_l2)})", df_l2))
+    r_idx = 2
+    for group_label, df_grp in tagged_frames:
+        for _, row in df_grp.iterrows():
+            p99_red = round(float(row["raw_bayer00_phan_vi_99"]), 1)
+            p99_green = round(
+                max(float(row["raw_bayer01_phan_vi_99"]), float(row["raw_bayer10_phan_vi_99"])),
+                1,
+            )
+            p99_nir = round(float(row["raw_bayer11_phan_vi_99"]), 1)
+            def _clean_xl(v):
+                if isinstance(v, str):
+                    return "".join(ch for ch in v if ord(ch) >= 32).strip()
+                return v
+
+            gps_str = _clean_xl(f"{row['exif_GPSLatitude']} | {row['exif_GPSLongitude']}")
+            gps_status = _clean_xl(str(row["trang_thai_gps"]))
+            exp_qc = _clean_xl(str(row["raw_trang_thai_phoi_sang"]))
+            vals = [
+                _clean_xl(str(row["ma_anh"])),
+                group_label,
+                _clean_xl(str(row["exif_ExposureTime"])),
+                int(row["exif_ISO"]),
+                p99_red,
+                p99_green,
+                p99_nir,
+                gps_str,
+                gps_status,
+                exp_qc,
+            ]
+            for c_idx, val in enumerate(vals, start=1):
+                cell = ws_qc.cell(r_idx, c_idx, val)
+                cell.font = norm_font
+                cell.border = border
+                cell.alignment = Alignment(
+                    horizontal="left" if c_idx in (1, 2, 8) else "center",
+                    vertical="center",
+                )
+            # Highlight GPS & Exposure QC cells
+            c_gps = ws_qc.cell(r_idx, 9)
+            c_gps.fill = ok_fill if gps_status == "HOP_LE" else err_fill
+            c_exp = ws_qc.cell(r_idx, 10)
+            c_exp.fill = (
+                err_fill if exp_qc == "CHAY_SANG" else (warn_fill if "CANH_BAO" in exp_qc else ok_fill)
+            )
+            # Highlight individual channel P99 >= 80% (3157.6 DN) or saturated (>= 3940 DN)
+            for c_ch, p99_val in ((5, p99_red), (6, p99_green), (7, p99_nir)):
+                if p99_val >= 3940:
+                    ws_qc.cell(r_idx, c_ch).fill = err_fill
+                elif p99_val >= 3157.6:
+                    ws_qc.cell(r_idx, c_ch).fill = warn_fill
+            r_idx += 1
+
+    # Add explanatory note row
+    note_row = r_idx + 1
+    ws_qc.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=10)
+    c_note = ws_qc.cell(
+        note_row,
+        1,
+        "Ghi chú: Cảm biến Sony IMX117 (mẫu Bayer RGGB) gắn bộ lọc MAPIR RGN: B00 = Red (660 nm), "
+        "B01/B10 = Green (550 nm, lấy max hai mặt phẳng G để kiểm tra bảo thủ), B11 = NIR (850 nm). "
+        "Ngưỡng cảnh báo 80% = 3157,6 DN (vàng); ngưỡng bão hòa >= 3940 DN (đỏ).",
+    )
+    c_note.font = XLFont(name="Times New Roman", size=10, italic=True)
+    c_note.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws_qc.row_dimensions[note_row].height = 30
+
+    qc_widths = [28, 22, 10, 8, 15, 18, 15, 42, 22, 18]
+    for col_idx, w in enumerate(qc_widths, start=1):
+        col_letter = openpyxl.utils.get_column_letter(col_idx)
+        ws_qc.column_dimensions[col_letter].width = w
+
+    # 5. Create/replace shutter comparison sheet for Lan2 (overcast, cloudy, 26°C)
+    sheet_sh_name = "So_sanh_Shutter_Lan2"
+    if sheet_sh_name in wb.sheetnames:
+        del wb[sheet_sh_name]
+    if df_l2 is not None and not df_l2.empty:
+        ws_sh = wb.create_sheet(title=sheet_sh_name)
+        ws_sh.merge_cells("A1:K1")
+        ws_sh.cell(
+            1, 1,
+            "SO SÁNH DẢI TỐC ĐỘ MÀN TRẬP LẦN 2 (16/12/2026) — THỜI TIẾT ÂM U, NHIỀU MÂY, KHÔNG NẮNG, 26 °C (ISO 100, MANUAL)"
+        ).font = XLFont(name="Times New Roman", size=12, bold=True, color="1F4E78")
+        ws_sh.row_dimensions[1].height = 26
+
+        sh_headers = [
+            "Shutter", "Số ảnh", "Mean DN TB", "P99 Red TB", "P99 Green TB", "P99 NIR TB",
+            "Max >=80% (%)", "Max Bão hòa (%)", "Số ảnh OK / Cảnh báo / Cháy", "Lỗi GPS", "Đánh giá (Trời âm u 26 °C)"
+        ]
+        for ci, ht in enumerate(sh_headers, start=1):
+            c = ws_sh.cell(2, ci, ht)
+            c.font = hdr_font
+            c.fill = hdr_fill
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            c.border = border
+        ws_sh.row_dimensions[2].height = 28
+
+        sh_order = ["1/500", "1/30", "1/8"]
+        eval_map = {
+            "1/500": "KHÔNG PHÙ HỢP (quá tối trong trời âm u; Mean=32,9 DN, NIR quá thấp)",
+            "1/30": "PHÙ HỢP NHẤT (dải sáng cân bằng, rõ chi tiết, 8/11 OK)",
+            "1/8": "KHÔNG PHÙ HỢP (quá sáng, 4/10 ảnh cháy sáng chạm 3947 DN)",
+        }
+        r_sh = 3
+        for sh_val in sh_order:
+            g = df_l2[df_l2["exif_ExposureTime"].astype(str) == sh_val]
+            if g.empty:
+                continue
+            n_ok = int((g["raw_trang_thai_phoi_sang"] == "OK").sum())
+            n_w = int((g["raw_trang_thai_phoi_sang"] == "CANH_BAO_>80%").sum())
+            n_s = int((g["raw_trang_thai_phoi_sang"] == "CHAY_SANG").sum())
+            n_gerr = int((g["trang_thai_gps"] != "HOP_LE").sum())
+            p99_g = g[["raw_bayer01_phan_vi_99", "raw_bayer10_phan_vi_99"]].max(axis=1)
+            row_vals = [
+                f"{sh_val} s",
+                len(g),
+                round(float(g["raw_trung_binh"].mean()), 1),
+                round(float(g["raw_bayer00_phan_vi_99"].mean()), 0),
+                round(float(p99_g.mean()), 0),
+                round(float(g["raw_bayer11_phan_vi_99"].mean()), 0),
+                round(float(g["raw_ty_le_ge_80pct"].max()), 2),
+                round(float(g["raw_ty_le_bao_hoa_pct"].max()), 2),
+                f"{n_ok} / {n_w} / {n_s}",
+                n_gerr,
+                eval_map.get(sh_val, ""),
+            ]
+            for ci, v in enumerate(row_vals, start=1):
+                cell = ws_sh.cell(r_sh, ci, v)
+                cell.font = bold_font if ci in (1, 11) else norm_font
+                cell.border = border
+                cell.alignment = Alignment(horizontal="left" if ci == 11 else "center", vertical="center", wrap_text=True)
+                if ci == 11:
+                    cell.fill = ok_fill if sh_val == "1/30" else err_fill
+            ws_sh.row_dimensions[r_sh].height = 32
+            r_sh += 1
+
+        ws_sh.merge_cells(start_row=r_sh + 1, start_column=1, end_row=r_sh + 1, end_column=11)
+        c_con = ws_sh.cell(
+            r_sh + 1, 1,
+            "Kết luận: Tùy thuộc vào điều kiện thời tiết mà sẽ có các thiết lập máy phù hợp khác nhau; trong lần chụp Lần 2 này, "
+            "thiết lập máy phù hợp với thời tiết âm u, nhiều mây, không có nắng (26 °C) là Manual, ISO 100, tốc độ màn trập 1/30 s."
+        )
+        c_con.font = bold_font
+        c_con.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        ws_sh.row_dimensions[r_sh + 1].height = 36
+
+        for ci, w in enumerate([11, 9, 13, 13, 14, 13, 14, 15, 24, 10, 52], start=1):
+            ws_sh.column_dimensions[openpyxl.utils.get_column_letter(ci)].width = w
+
+    # Sắp xếp thứ tự sheet chuẩn gọn: Lần 1 (3 sheet) -> Lần 2 (3 sheet) -> Tổng hợp QC -> So sánh Shutter -> Kết luận
+    desired_order = [
+        "So sánh RAW và JPG lần 1",
+        "EXIF_GPS lần 1",
+        "RAW lần 1",
+        "So sánh RAW và JPG lần chụp 2",
+        "EXIF_GPS lần chụp 2",
+        "RAW lần chụp 2",
+        "Tong_hop_QC_Tat_ca",
+        "So_sanh_Shutter_Lan2",
+        "Kết luận",
+    ]
+    wb._sheets = [wb[n] for n in desired_order if n in wb.sheetnames] + [
+        wb[n] for n in wb.sheetnames if n not in desired_order
+    ]
+
+    try:
+        wb.save(xlsx_path)
+        print(f"Updated Excel: {xlsx_path}")
+    except PermissionError:
+        print(f"[CẢNH BÁO] Không thể ghi đè {xlsx_path} vì file đang mở trong Excel. Đóng Excel rồi chạy lại script.")
 
 
 # ---------------- Word Report Helpers ----------------
@@ -433,7 +779,7 @@ def add_page_number_footer(section):
     p._p.append(fld2)
 
 
-def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
+def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame, df_l2: pd.DataFrame | None = None):
     doc = Document()
 
     # Enable auto-update fields on open in MS Word (for TOC & page numbers)
@@ -494,12 +840,14 @@ def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
     r = p_sub.add_run("LÀM QUEN THIẾT BỊ CAMERA ĐA PHỔ MAPIR SURVEY3W RGN")
     set_run_tnr(r, size_pt=16, bold=True)
 
+    n_l2 = len(df_l2) if df_l2 is not None else 0
     meta_rows = [
         ("Thiết bị thực nghiệm", "MAPIR Survey3W_RGN (cảm biến Sony IMX117 12 MP, ống kính 3,4 mm, f/2.8, bộ lọc RGN 660/550/850 nm)"),
-        ("Địa điểm khảo sát", "Khu vực Đà Nẵng (tọa độ GPS thực tế ~16°04'39\"N, 108°12'46\"E)"),
-        ("Ngày ghi nhận trên EXIF", "17/11/2026 (đồng hồ EXIF ghi 01:24–01:53 do chưa chỉnh múi giờ UTC+7)"),
-        ("Bộ dữ liệu phân tích", "30 cặp ảnh RAW + JPG (10 ảnh đơn vật thể + 20 ảnh hẹn giờ intervalometer)"),
-        ("Tài liệu đối chiếu", "06-Bai-lab-thuc-hanh.md, 04-Ke-hoach-16-tuan.md, KE-HOACH-KHAC-PHUC-TUAN-07.md"),
+        ("Địa điểm khảo sát", "Khu vực Đà Nẵng (tọa độ GPS thực tế ~16°04'39\"N – 16°04'41\"N, 108°12'46\"E – 108°12'47\"E)"),
+        ("Đợt 1 (Lần 1 — 17/11/2026)", "30 cặp ảnh RAW + JPG (10 ảnh đơn + 20 intervalometer), 1/125 s, ISO 100, trời nắng trực tiếp (EXIF lệch giờ 01:24–01:53)"),
+        ("Đợt 2 (Lần 2 — 16/12/2026)", f"{n_l2} cặp ảnh RAW + JPG thử nghiệm 3 tốc độ (1/500 s, 1/30 s, 1/8 s), ISO 100, đồng hồ đã chỉnh đúng giờ VN UTC+7 (08:34–09:36)"),
+        ("Điều kiện thời tiết Lần 2", "Trời âm u, nhiều mây, không có nắng, nhiệt độ 26 °C"),
+        ("Tài liệu đối chiếu", "06-Bai-lab-thuc-hanh.md, 04-Ke-hoach-16-tuan.md, KE-HOACH-KHAC-PHUC-TUAN-07.md, Ke_hoach_khac_phuc_AgriScan_Lab1-6_va_du_an.md"),
         ("Người hướng dẫn", "Thầy Đặng Đức — NTN Tech, Đà Nẵng"),
     ]
     add_formatted_table(doc, ["Thông tin chung", "Chi tiết thực tế"], meta_rows, col_widths_cm=[5.5, 11.0])
@@ -517,11 +865,12 @@ def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
         (1, "3. KẾT QUẢ PHÂN TÍCH DỮ LIỆU THỰC TẾ"),
         (2, "3.1. So sánh định dạng RAW và JPG"),
         (2, "3.2. Phân tích thông số EXIF, GPS và đồng hồ camera"),
-        (2, "3.3. Phân tích dải giá trị RAW 12-bit và hiện tượng cháy sáng"),
-        (2, "3.4. Đánh giá bộ 20 ảnh hẹn giờ (Intervalometer)"),
-        (1, "4. KẾT LUẬN VỀ THIẾT LẬP CAMERA NGOÀI NẮNG ĐÀ NẴNG"),
-        (2, "4.1. Đánh giá thiết lập đã sử dụng (1/125 s, ISO 100)"),
-        (2, "4.2. Khuyến nghị thiết lập phơi sáng và quy trình kiểm tra"),
+        (2, "3.3. Phân tích dải giá trị RAW 12-bit và hiện tượng cháy sáng (Lần 1 — 1/125 s)"),
+        (2, "3.4. Đánh giá bộ 20 ảnh hẹn giờ (Intervalometer — Lần 1)"),
+        (2, "3.5. Thử nghiệm dải tốc độ màn trập Lần 2 trong thời tiết âm u, nhiều mây (26 °C)"),
+        (1, "4. KẾT LUẬN VỀ THIẾT LẬP CAMERA THEO ĐIỀU KIỆN THỜI TIẾT"),
+        (2, "4.1. Ảnh hưởng của thời tiết và tốc độ màn trập đến giá trị DN"),
+        (2, "4.2. Khuyến nghị thiết lập phơi sáng phù hợp và quy trình kiểm tra"),
         (1, "5. ĐỐI CHIẾU YÊU CẦU, HẠN CHẾ VÀ KẾ HOẠCH TIẾP THEO"),
         (2, "5.1. Các hạng mục đã hoàn thành và đã khắc phục"),
         (2, "5.2. Các phần còn thiếu và hạn chế trung thực của dữ liệu Lab 1"),
@@ -661,6 +1010,12 @@ def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
         highlight_col=6,
     )
 
+    add_body_p(
+        doc,
+        "Chi tiết phân vị P99 theo từng kênh phổ riêng biệt (P99 Red – B00, P99 Green – B01/10, P99 NIR – B11) "
+        "kèm Shutter, ISO, tọa độ GPS và trạng thái QC cho toàn bộ ảnh Lần 1 và Lần 2 được tổng hợp tại sheet Tong_hop_QC_Tat_ca trong file Lab1.xlsx.",
+    )
+
     add_heading_numbered(doc, "3.4. Đánh giá bộ 20 ảnh hẹn giờ (Intervalometer)", level=2)
     add_body_p(
         doc,
@@ -675,40 +1030,120 @@ def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
         "mất khoảng 2,75 giây/ảnh (theo 02-Kien-thuc-nen-tang.md), nên máy không thể chụp kịp chu kỳ 2 giây. Con số thực tế 4 giây/ảnh này cần được dùng khi tính tốc độ đi bộ để đảm bảo overlap 80% ở Lab 5.",
     )
 
+    # ---------------- Section 3.5 (Lan2 multi-shutter in overcast 26°C) ----------------
+    if df_l2 is not None and not df_l2.empty:
+        add_heading_numbered(doc, "3.5. Thử nghiệm dải tốc độ màn trập Lần 2 trong thời tiết âm u, nhiều mây (26 °C)", level=2)
+        add_body_p(
+            doc,
+            f"Ngày 16/12/2026 (sau khi đã chỉnh đồng hồ camera về đúng giờ Việt Nam UTC+7), nhóm tiến hành chụp bổ sung Lần 2 gồm {len(df_l2)} cặp ảnh RAW + JPG "
+            "trong điều kiện thời tiết thực tế: trời âm u, nhiều mây, không có nắng, nhiệt độ 26 °C. Nhóm giữ cố định chế độ Manual, ISO 100, khẩu độ f/2.8 "
+            "và thử nghiệm 3 mức tốc độ màn trập khác nhau (1/500 s, 1/30 s, 1/8 s) để đánh giá trực tiếp ảnh hưởng của tốc độ màn trập đến giá trị DN. "
+            "Bảng 4 tổng hợp kết quả đo trực tiếp từ file RAW 12-bit (chi tiết từng ảnh xem tại các sheet Lần chụp 2, Tong_hop_QC_Tat_ca và So_sanh_Shutter_Lan2 trong Lab1.xlsx):",
+        )
+        l2_tbl_rows = []
+        for sh_val, label_eval in [
+            ("1/500", "Quá tối (tín hiệu yếu)"),
+            ("1/30", "PHÙ HỢP NHẤT (âm u)"),
+            ("1/8", "Quá sáng (CHAY_SANG)"),
+        ]:
+            g = df_l2[df_l2["exif_ExposureTime"].astype(str) == sh_val]
+            if g.empty:
+                continue
+            n_ok = int((g["raw_trang_thai_phoi_sang"] == "OK").sum())
+            n_w = int((g["raw_trang_thai_phoi_sang"] == "CANH_BAO_>80%").sum())
+            n_s = int((g["raw_trang_thai_phoi_sang"] == "CHAY_SANG").sum())
+            p99_g = g[["raw_bayer01_phan_vi_99", "raw_bayer10_phan_vi_99"]].max(axis=1)
+            l2_tbl_rows.append([
+                f"{sh_val} s",
+                str(len(g)),
+                f"{g['raw_trung_binh'].mean():.1f}",
+                f"{g['raw_bayer00_phan_vi_99'].mean():.0f} / {p99_g.mean():.0f} / {g['raw_bayer11_phan_vi_99'].mean():.0f}",
+                f"{g['raw_ty_le_ge_80pct'].max():.2f}%",
+                f"{n_ok}/{n_w}/{n_s}",
+                label_eval,
+            ])
+        add_formatted_table(
+            doc,
+            ["Shutter", "Số ảnh", "Mean DN", "P99 TB (R/G/NIR)", "Max >=80%", "OK/CB/Cháy", "Đánh giá"],
+            l2_tbl_rows,
+            col_widths_cm=[1.9, 1.5, 2.0, 3.6, 2.1, 2.3, 3.1],
+            highlight_col=6,
+        )
+        n_l2_gps_err = int((df_l2["trang_thai_gps"] != "HOP_LE").sum())
+        add_body_p(
+            doc,
+            f"Về GPS trong Lần 2: {len(df_l2) - n_l2_gps_err}/{len(df_l2)} ảnh ghi nhận tọa độ hợp lệ tại Đà Nẵng (~16°04'40\"N, 108°12'47\"E); "
+            f"có {n_l2_gps_err} ảnh lỗi GPS = 0° (2026_1216_083446_001 do chụp thử sớm chưa khóa vệ tinh và 2026_1216_093534_053 ghi kinh độ 0 deg 0' 0.00\" 1). "
+            "Điều này khẳng định thêm rằng lỗi mất khóa GPS tức thời có thể lặp lại khi di chuyển nên bắt buộc phải có bước kiểm tra GPS tự động trong pipeline.",
+            space_after=6,
+        )
+
     # ---------------- Section 4 ----------------
-    add_heading_numbered(doc, "4. KẾT LUẬN VỀ THIẾT LẬP CAMERA NGOÀI NẮNG ĐÀ NẴNG", level=1)
-    add_heading_numbered(doc, "4.1. Đánh giá thiết lập đã sử dụng (1/125 s, ISO 100)", level=2)
+    add_heading_numbered(doc, "4. KẾT LUẬN VỀ THIẾT LẬP CAMERA THEO ĐIỀU KIỆN THỜI TIẾT", level=1)
+    add_heading_numbered(doc, "4.1. Ảnh hưởng của thời tiết và tốc độ màn trập đến giá trị DN", level=2)
     add_body_p(
         doc,
-        "Dữ liệu thực nghiệm trên 30 ảnh Lab 1 chứng minh rõ ràng rằng thiết lập ISO 100, tốc độ màn trập 1/125 s (f/2.8, Manual) "
-        "KHÔNG PHÙ HỢP để chụp ngoài trời nắng tại Đà Nẵng. Có tới 11/30 ảnh (36,7%) bị bão hòa chạm trần 3947 DN và 16/30 ảnh (53,3%) "
-        "vượt ngưỡng an toàn 80% mức tối đa. Do đó, nếu giữ nguyên tốc độ 1/125 s khi đặt tấm tham chiếu trắng (phản xạ cao hơn cả bê tông và cát) "
-        "vào khung hình ở các bài Lab 2B, Lab 3 và Lab 4, tấm trắng chắc chắn sẽ cháy sáng hoàn toàn, làm hỏng phép chia chuẩn hóa phản xạ.",
+        "So sánh dữ liệu thực nghiệm giữa Lần 1 (trời nắng trực tiếp Đà Nẵng, 1/125 s, ISO 100) và Lần 2 (trời âm u, nhiều mây, không có nắng, nhiệt độ 26 °C, "
+        "thử 3 mức 1/500 s, 1/30 s, 1/8 s ở ISO 100) cho thấy rõ mối quan hệ vật lý giữa ánh sáng môi trường, tốc độ màn trập và giá trị DN:",
+    )
+    add_bullet_p(
+        doc,
+        "Ở Lần 1 (trời nắng trực tiếp), thiết lập 1/125 s, ISO 100 gây cháy sáng nghiêm trọng: 11/30 ảnh (36,7%) bị bão hòa chạm trần 3947 DN và 16/30 ảnh (53,3%) vượt ngưỡng an toàn 80%. "
+        "Nếu giữ 1/125 s khi chụp ngoài nắng có tấm tham chiếu trắng, tấm trắng chắc chắn bị cắt ngọn bão hòa, làm hỏng phép chia chuẩn hóa.",
+        "Vì sao 1/125 s, ISO 100 bị cháy sáng khi trời nắng: ",
+    )
+    add_bullet_p(
+        doc,
+        "Khi giữ cố định khẩu độ f/2.8 và ISO 100 (Manual), giá trị DN tỷ lệ thuận gần tuyến tính với thời gian phơi sáng. "
+        "Dữ liệu Lần 2 (trời âm u 26 °C) chứng minh trực tiếp: khi tăng thời gian phơi sáng từ 1/500 s → 1/30 s (~16,7×) → 1/8 s (~62,5×), "
+        "giá trị Mean DN toàn ảnh tăng tương ứng từ 32,9 DN → 405,8 DN → 1328,1 DN; ở 1/500 s ảnh quá tối (P99 NIR chỉ 97 DN, dễ nhiễu), còn ở 1/8 s có tới 4/10 ảnh bị cháy sáng chạm trần 3947 DN.",
+        "Tốc độ màn trập ảnh hưởng thế nào đến DN: ",
+    )
+    add_bullet_p(
+        doc,
+        "Tấm tham chiếu trắng là vùng có hệ số phản xạ cao nhất trong khung hình và nằm ở mẫu số của công thức chuẩn hóa phản xạ tương đối (Phương án B). "
+        "Nếu tấm trắng bị cháy sáng (chạm trần 3947 DN) hoặc vượt 80% mức tối đa trên bất kỳ kênh nào (Red, Green, NIR), phép chia chuẩn hóa sẽ sai hoàn toàn — do đó bắt buộc chạy script kiểm tra RAW tấm trắng dưới 80% trước mỗi phiên chụp chính thức.",
+        "Vì sao phải kiểm tra tấm trắng trước phiên chụp: ",
     )
 
-    add_heading_numbered(doc, "4.2. Khuyến nghị thiết lập phơi sáng và quy trình kiểm tra", level=2)
+    add_heading_numbered(doc, "4.2. Khuyến nghị thiết lập phơi sáng phù hợp và quy trình kiểm tra", level=2)
+    add_body_p(
+        doc,
+        "Tùy thuộc vào điều kiện thời tiết mà sẽ có các thiết lập máy phù hợp khác nhau; trong lần chụp bổ sung này (Lần 2, ngày 16/12/2026), "
+        "thiết lập máy phù hợp với thời tiết âm u, nhiều mây, không có nắng (nhiệt độ 26 °C) là chế độ Manual, ISO 100, khẩu độ f/2.8, "
+        "tốc độ màn trập 1/30 s (đạt dải sáng cân bằng với Mean = 405,8 DN, P99 trung bình R/G/NIR = 1561 / 1801 / 1092 DN, 8/11 ảnh OK; "
+        "có thể nâng nhẹ lên 1/60 s nếu trong khung hình có tấm trắng tự chế để giữ chắc chắn dưới ngưỡng 80%).",
+    )
     add_bullet_p(doc, "Giữ cố định định dạng RAW + JPG, chế độ phơi sáng thủ công (Manual) và ISO 100 để giảm nhiễu cảm biến.", "Thông số giữ nguyên: ")
-    add_bullet_p(doc, "Tăng tốc độ màn trập nhanh hơn nhiều so với 1/125 s — đề xuất thử nghiệm dải 1/250 s, 1/500 s, 1/1000 s và 1/2000 s vào khung giờ nắng gắt nhất (11h00–12h00). Lưu ý trung thực: trong phạm vi dữ liệu Lab 1 chưa có ảnh chụp ở các tốc độ nhanh hơn 1/125 s nên chưa thể khẳng định con số tối ưu duy nhất từ dữ liệu Lab 1; tốc độ chuẩn sẽ được chốt bằng thực nghiệm khi làm lại Lab 2B.", "Tốc độ màn trập đề xuất: ")
-    add_bullet_p(doc, "Tuân thủ tuyệt đối Phương án B — Bước 2 (06-Bai-lab-thuc-hanh.md): trước mọi phiên chụp chính thức, bắt buộc chép ảnh RAW thử nghiệm vào máy tính và chạy script kiểm tra để đảm bảo tấm tham chiếu trắng có giá trị dưới 80% mức tối đa (dưới ~3158 DN) trên cả 3 kênh Red, Green, NIR.", "Quy trình kiểm tra bắt buộc: ")
-    add_bullet_p(doc, "Chỉnh đồng hồ camera về đúng giờ Việt Nam (UTC+7), kiểm tra lại qua EXIF và giữ cố định; đợi GPS khóa vệ tinh ổn định và dùng script lọc tự động các ảnh bị lỗi kinh độ 0°.", "Quản lý EXIF & GPS: ")
+    add_bullet_p(doc, "Khi trời nắng trực tiếp tại Đà Nẵng (như điều kiện Lần 1), KHÔNG dùng 1/30 s hay 1/125 s mà phải tăng tốc độ màn trập lên dải nhanh hơn (thử nghiệm 1/250 s, 1/500 s, 1/1000 s, 1/2000 s vào nắng trưa 11h–12h trong đợt làm lại Lab 2B) và chỉ chốt tốc độ sau khi đo RAW tấm trắng < 80% cả 3 kênh.", "Khi chuyển sang điều kiện trời nắng gắt: ")
+    add_bullet_p(doc, "Tuân thủ tuyệt đối Phương án B — Bước 2 (06-Bai-lab-thuc-hanh.md): trước mọi phiên chụp chính thức ở bất kỳ thời tiết nào, bắt buộc chép ảnh RAW thử nghiệm vào máy tính và chạy script kiểm tra tấm trắng < 80% mức tối đa (~3158 DN) trên cả 3 kênh Red, Green, NIR.", "Quy trình kiểm tra bắt buộc: ")
+    add_bullet_p(doc, "Giữ cố định đồng hồ camera đã chỉnh đúng giờ Việt Nam (UTC+7); đợi bộ thu GPS khóa vệ tinh ngoài trời thoáng và luôn chạy script lọc các ảnh lỗi kinh độ 0°.", "Quản lý EXIF & GPS: ")
 
     # ---------------- Section 5 ----------------
     add_heading_numbered(doc, "5. ĐỐI CHIẾU YÊU CẦU, HẠN CHẾ VÀ KẾ HOẠCH TIẾP THEO", level=1)
     add_heading_numbered(doc, "5.1. Các hạng mục đã hoàn thành và đã khắc phục", level=2)
     add_bullet_p(doc, "Đã thu thập đủ 30 cặp ảnh RAW + JPG (10 ảnh đơn + 20 ảnh intervalometer) với ISO và tốc độ màn trập khóa cố định.", "Thu thập dữ liệu: ")
     add_bullet_p(doc, "Đã xây dựng và nâng cấp script lab1_analyze.py tự giải mã RAW 12-bit, thống kê từng mặt phẳng Bayer, đọc EXIF/GPS, tự động cảnh báo cháy sáng (ngưỡng 80% & bão hòa) và phát hiện lỗi kinh độ GPS = 0°.", "Mã nguồn phân tích: ")
-    add_bullet_p(doc, "Đã cập nhật file Lab1.xlsx: bổ sung cột QC GPS trên sheet EXIF_GPS (ghi nhận rõ 2 ảnh lỗi kinh độ ≈ 0°), bổ sung cột QC phơi sáng trên sheet RAW và hoàn thiện toàn bộ sheet Kết luận trước đó bị bỏ trống.", "Cập nhật bảng số liệu: ")
+    add_bullet_p(doc, "Đã cập nhật file Lab1.xlsx gồm 9 sheet chuẩn: 3 sheet Lần 1 (So sánh RAW và JPG lần 1, EXIF_GPS lần 1, RAW lần 1), 3 sheet Lần chụp 2 (So sánh RAW và JPG lần chụp 2, EXIF_GPS lần chụp 2, RAW lần chụp 2), Tong_hop_QC_Tat_ca (62 ảnh), So_sanh_Shutter_Lan2 và Kết luận.", "Cập nhật bảng số liệu: ")
     add_bullet_p(doc, "Hoàn thiện báo cáo Word Lab 1 chuẩn định dạng, 100% số liệu truy ngược trực tiếp từ file CSV và RAW gốc.", "Báo cáo tổng hợp: ")
+    if df_l2 is not None and not df_l2.empty:
+        add_bullet_p(
+            doc,
+            f"Đã chụp bổ sung Lần 2 ({len(df_l2)} cặp RAW+JPG trong data/Lan2/ ngày 16/12/2026, thời tiết âm u, nhiều mây, không có nắng, 26 °C) "
+            "với 3 mức tốc độ màn trập (1/500 s, 1/30 s, 1/8 s ở ISO 100), xác minh đồng hồ camera đã chỉnh đúng giờ Việt Nam UTC+7 (08:34–09:36) "
+            "và xác định thiết lập phù hợp cho điều kiện trời âm u, nhiều mây là 1/30 s, ISO 100.",
+            "Chụp thử nghiệm đa tốc độ màn trập & sửa đồng hồ UTC+7 (Lần 2): ",
+        )
 
     add_heading_numbered(doc, "5.2. Các phần còn thiếu và hạn chế trung thực của dữ liệu Lab 1", level=2)
-    add_bullet_p(doc, "Lab 1 chỉ chụp duy nhất 1 mức phơi sáng (1/125 s, ISO 100), chưa chụp thử dải nhiều tốc độ màn trập khác nhau ngoài nắng để tìm ra tốc độ tối ưu ngay trong Lab 1.", "Thiếu dải thử nghiệm phơi sáng: ")
+    add_bullet_p(doc, "Lần 2 đã thử nghiệm được 3 tốc độ màn trập (1/500 s, 1/30 s, 1/8 s) nhưng diễn ra trong điều kiện trời âm u, nhiều mây (26 °C), chưa có dữ liệu thử nghiệm nhiều tốc độ màn trập trong điều kiện nắng trưa gắt (11h–12h).", "Chưa có dải thử tốc độ dưới nắng trưa gắt: ")
     add_bullet_p(doc, "Bộ ảnh Lab 1 chưa có nhật ký hiện trường chi tiết theo từng ảnh (thời tiết, góc nắng, độ cao cầm tay) và đồng hồ EXIF bị lệch về khung 01:24–01:53.", "Thiếu nhật ký chi tiết & lệch giờ: ")
     add_bullet_p(doc, "Trong bộ 10 ảnh đơn có các vật thể cát, cây, chậu cây, cột bê tông, gạch hoa, nền đá, nhựa, ô tô, trụ, sắt — chưa có mẫu vải màu riêng như gợi ý trong đề bài 06-Bai-lab-thuc-hanh.md.", "Thiếu mẫu vải màu trong 10 ảnh đơn: ")
     add_bullet_p(doc, "Mã nguồn Lab 1 trước đây đang đóng gói trong file nén script.rar trên Drive thay vì đẩy trực tiếp lên repo Git chung của nhóm.", "Chưa đưa lên Git: ")
 
     add_heading_numbered(doc, "5.3. Việc cần làm tiếp theo", level=2)
-    add_bullet_p(doc, "Chỉnh ngay đồng hồ camera MAPIR Survey3 về giờ Việt Nam (UTC+7), chụp 1 ảnh thử kiểm tra EXIF và giữ cố định cho toàn bộ kỳ thực tập.", "Bước 1 — Chỉnh đồng hồ camera: ")
-    add_bullet_p(doc, "Thực hiện chụp thử dải tốc độ màn trập (1/250, 1/500, 1/1000, 1/2000 s ở ISO 100) ngoài nắng trưa 11h–12h (kết hợp kế hoạch Thứ Năm 17/12 của Lab 2B), dùng script RAW chọn mức tốc độ để tấm trắng < 80% cả 3 kênh và cập nhật con số chốt vào kết luận thiết lập máy.", "Bước 2 — Chốt tốc độ màn trập ngoài nắng: ")
+    add_bullet_p(doc, "Đã hoàn thành chỉnh đồng hồ camera MAPIR Survey3 về giờ Việt Nam (UTC+7) và xác minh qua EXIF ảnh Lần 2 (2026:12:16 08:34:47); tiếp tục giữ cố định cho toàn bộ kỳ thực tập và đợi GPS khóa vệ tinh ngoài trời thoáng trước khi chụp chính thức.", "Bước 1 — Đồng hồ camera & GPS (đã sửa giờ UTC+7): ")
+    add_bullet_p(doc, "Thực hiện chụp thử dải tốc độ màn trập (1/250, 1/500, 1/1000, 1/2000 s ở ISO 100) ngoài nắng trưa 11h–12h (kết hợp kế hoạch làm lại Lab 2B), dùng script RAW chọn mức tốc độ để tấm trắng < 80% cả 3 kênh (hiện nhóm đang dùng tạm bìa foam trắng mặt giấy mờ 4 mm, 37×37 cm kèm tấm xám A4 in màu #808080; ưu tiên nâng cấp sang tấm PTFE trắng mờ ≥ 3 mm) và cập nhật con số chốt vào kết luận thiết lập máy.", "Bước 2 — Chốt tốc độ màn trập ngoài nắng: ")
     add_bullet_p(doc, "Đưa toàn bộ script Lab 1 (lab1_analyze.py, generate_lab1_report.py, requirements.txt, README.md) cùng các file CSV/báo cáo nhẹ vào thư mục /labs/lab1/ trên repo Git chung (không commit file .RAW/.JPG nặng và xóa phụ thuộc file script.rar).", "Bước 3 — Đưa mã nguồn lên Git: ")
     add_bullet_p(doc, "Tích hợp hàm kiểm tra lỗi GPS kinh độ 0° và cảnh báo cháy sáng từ lab1_analyze.py vào công cụ nhập dữ liệu thẻ SD (M1.3) mà nhóm C đang hỗ trợ nhóm A xây dựng trong tuần 07.", "Bước 4 — Tái sử dụng cho M1.3: ")
 
@@ -718,9 +1153,9 @@ def build_lab1_docx(df_s: pd.DataFrame, df_i: pd.DataFrame):
 
 
 def main():
-    df_s, df_i = load_real_data()
-    update_lab1_excel(df_s, df_i)
-    build_lab1_docx(df_s, df_i)
+    df_s, df_i, df_l2 = load_real_data()
+    update_lab1_excel(df_s, df_i, df_l2)
+    build_lab1_docx(df_s, df_i, df_l2)
 
 
 if __name__ == "__main__":

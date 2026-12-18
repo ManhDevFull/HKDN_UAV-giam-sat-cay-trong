@@ -1,0 +1,60 @@
+# ROI definitions for Lab 2B Lan 2 scene images (2026-12-18, 1/90 s, ISO 100).
+coordinate_convention: >
+  [x0, y0, x1, y1] in full-resolution sensor pixels (4000 x 3000), origin top-left,
+  x1/y1 exclusive. Same grid as the camera JPG.
+method: >
+  Manual rectangles chosen on coordinate-gridded previews of each session image.
+  Panels: rectangle inset >= 80 px from every visible panel edge (edge removed).
+  Stable object (red brick): top uniform face only (edges excluded).
+  Fresh plant: dense green leaf canopy region (avoiding dark pot soil).
+panel_identity: >
+  white_panel = larger white foam panel on top-left; gray_panel = smaller gray A4 card on top-right.
+  Pipeline verifies DN(white) > DN(gray) in every band.
+confirmed_by: "Lab 2B Lan 2 (2026-12-18) - kiểm tra trực quan qua outputs/Lan2/qc/roi_*.png"
+dark_roi: full_frame
+captures:
+  S1_SCENE1:
+    white_panel:   [1300, 750, 2150, 1400]
+    gray_panel:    [2500, 1100, 3100, 1480]
+    fresh_plant:   [1050, 1650, 1450, 1950]
+    stable_object: [2300, 1900, 2680, 2100]
+  S1_SCENE2:
+    white_panel:   [1350, 850, 2150, 1500]
+    gray_panel:    [2450, 1200, 3050, 1580]
+    fresh_plant:   [1050, 1750, 1450, 2050]
+    stable_object: [2300, 2000, 2680, 2200]
+  S1_SCENE3:
+    white_panel:   [1350, 800, 2150, 1450]
+    gray_panel:    [2450, 1150, 3050, 1520]
+    fresh_plant:   [1050, 1700, 1450, 2000]
+    stable_object: [2280, 1940, 2650, 2140]
+  S2_SCENE1:
+    white_panel:   [1350, 750, 1980, 1420]
+    gray_panel:    [2220, 1020, 2560, 1500]
+    fresh_plant:   [1100, 1700, 1450, 2000]
+    stable_object: [2220, 1920, 2560, 2080]
+  S2_SCENE2:
+    white_panel:   [1380, 780, 2000, 1450]
+    gray_panel:    [2240, 1060, 2580, 1540]
+    fresh_plant:   [1120, 1740, 1470, 2040]
+    stable_object: [2240, 1950, 2580, 2110]
+  S2_SCENE3:
+    white_panel:   [1400, 820, 2020, 1480]
+    gray_panel:    [2260, 1100, 2600, 1580]
+    fresh_plant:   [1140, 1780, 1490, 2080]
+    stable_object: [2260, 1980, 2600, 2140]
+  S3_SCENE1:
+    white_panel:   [1250, 850, 2100, 1500]
+    gray_panel:    [2380, 1000, 2800, 1560]
+    fresh_plant:   [1450, 1850, 1850, 2250]
+    stable_object: [2500, 2100, 2920, 2300]
+  S3_SCENE2:
+    white_panel:   [1250, 850, 2100, 1500]
+    gray_panel:    [2380, 1000, 2800, 1560]
+    fresh_plant:   [1450, 1850, 1850, 2250]
+    stable_object: [2500, 2100, 2920, 2300]
+  S3_SCENE3:
+    white_panel:   [1250, 850, 2100, 1500]
+    gray_panel:    [2380, 1000, 2800, 1560]
+    fresh_plant:   [1450, 1850, 1850, 2250]
+    stable_object: [2500, 2100, 2920, 2300]

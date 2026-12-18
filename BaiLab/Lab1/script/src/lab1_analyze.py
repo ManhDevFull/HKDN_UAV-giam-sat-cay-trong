@@ -14,7 +14,7 @@ THR_SAT_DN=3940.0                 # practical sensor clipping ceiling (~3947-394
 def parse_dms_to_deg(dms_str):
     if not dms_str or not isinstance(dms_str, str):
         return None
-    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*deg\s*(\d+(?:\.\d+)?)'\s*(\d+(?:\.\d+)?)\"\s*([A-Za-z]?)\s*$", dms_str.strip())
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*deg\s*(\d+(?:\.\d+)?)'\s*(\d+(?:\.\d+)?)\"\s*(\S?)\s*$", dms_str.strip())
     if not m:
         return None
     deg, mn, sec, ref = float(m.group(1)), float(m.group(2)), float(m.group(3)), m.group(4)
@@ -128,7 +128,8 @@ def exif_pil_fallback(p):
             g={GPSTAGS.get(k,k):v for k,v in gps.items()}
             def fmt_dms(dms,ref):
                 deg,mn,sec=[float(x) for x in dms]
-                return f"{int(deg)} deg {int(mn)}' {sec:.2f}\" {ref}"
+                clean_ref="".join(ch for ch in str(ref) if ord(ch)>=32).strip()
+                return f"{int(deg)} deg {int(mn)}' {sec:.2f}\" {clean_ref}".strip()
             if "GPSLatitude" in g and "GPSLatitudeRef" in g:
                 out["GPSLatitude"]=fmt_dms(g["GPSLatitude"],g["GPSLatitudeRef"])
             if "GPSLongitude" in g and "GPSLongitudeRef" in g:
@@ -152,16 +153,64 @@ def exif(p):
             pass
     return exif_pil_fallback(p)
 
+def _pair_raw_jpg(raws, jpgs):
+    """Ghép cặp file .RAW và .JPG: ưu tiên trùng tên gốc, sau đó ghép theo quy tắc Survey3 (+1 số thứ tự)."""
+    import re
+    rm = {p.stem.lower(): p for p in raws}
+    jm = {p.stem.lower(): p for p in jpgs}
+    pairs = []
+    used_r, used_j = set(), set()
+
+    # 1. Exact stem match
+    for stem in sorted(set(rm) & set(jm)):
+        pairs.append((stem, rm[stem], jm[stem]))
+        used_r.add(stem)
+        used_j.add(stem)
+
+    # 2. Survey3 +1 sequence match (e.g. 2026_1216_083446_001.RAW <-> 2026_1216_083448_002.JPG)
+    rem_r = [p for s, p in sorted(rm.items()) if s not in used_r]
+    rem_j = [p for s, p in sorted(jm.items()) if s not in used_j]
+    for rp in rem_r:
+        m = re.match(r"(.+_)(\d{3})$", rp.stem)
+        matched_jp = None
+        if m:
+            seq = int(m.group(2))
+            date_prefix = rp.stem[:10]
+            for jp in rem_j:
+                if jp.stem.lower() in used_j:
+                    continue
+                m2 = re.match(r"(.+_)(\d{3})$", jp.stem)
+                if m2 and jp.stem.startswith(date_prefix) and int(m2.group(2)) == seq + 1:
+                    matched_jp = jp
+                    break
+        if matched_jp is not None:
+            pairs.append((rp.stem.lower(), rp, matched_jp))
+            used_r.add(rp.stem.lower())
+            used_j.add(matched_jp.stem.lower())
+
+    # 3. Remaining unpaired files
+    for s, rp in sorted(rm.items()):
+        if s not in used_r:
+            pairs.append((s, rp, None))
+    for s, jp in sorted(jm.items()):
+        if s not in used_j:
+            pairs.append((s, None, jp))
+    return pairs
+
+
 def analyze(label, rawdir, jpgdir, output, report_lines):
-    raws=sorted(p for p in rawdir.rglob("*") if p.is_file() and p.suffix.lower() in RAW_EXTS)
-    jpgs=sorted(p for p in jpgdir.rglob("*") if p.is_file() and p.suffix.lower() in JPG_EXTS)
-    rm={p.stem.lower():p for p in raws}; jm={p.stem.lower():p for p in jpgs}
+    raws=sorted(p for p in rawdir.rglob("*") if p.is_file() and p.suffix.lower() in RAW_EXTS) if rawdir.exists() else []
+    jpgs=sorted(p for p in jpgdir.rglob("*") if p.is_file() and p.suffix.lower() in JPG_EXTS) if jpgdir.exists() else []
     rows=[]
     header_line=f"\n=== NHÓM ẢNH: {label} ({len(raws)} RAW, {len(jpgs)} JPG) ==="
     print(header_line)
     report_lines.append(header_line)
-    for stem in sorted(set(rm)|set(jm)):
-        rp,jp=rm.get(stem),jm.get(stem)
+    if not raws and not jpgs:
+        msg=f"   [Bỏ qua] Không có ảnh trong {rawdir} / {jpgdir}"
+        print(msg)
+        report_lines.append(msg)
+        return pd.DataFrame()
+    for stem, rp, jp in _pair_raw_jpg(raws, jpgs):
         row={"nhom_anh":label,"ma_anh":stem,
              "ten_raw":rp.name if rp else "","ten_jpg":jp.name if jp else "",
              "dung_luong_raw_byte":rp.stat().st_size if rp else "",
@@ -224,9 +273,10 @@ def analyze(label, rawdir, jpgdir, output, report_lines):
     print(qc_line)
     report_lines.append(qc_line)
     if len(raws)!=len(jpgs): print("CẢNH BÁO: số RAW và JPG không bằng nhau; kiểm tra CSV.")
+    return df
 
 def main():
-    ap=argparse.ArgumentParser(description="Phân tích riêng bộ 10 ảnh và 20 ảnh intervalometer")
+    ap=argparse.ArgumentParser(description="Phân tích ảnh Lab 1 (hỗ trợ cấu trúc data/Lan1 và data/Lan2)")
     ap.add_argument("--project",default=".")
     a=ap.parse_args(); p=Path(a.project).resolve()
     out=p/"results"; out.mkdir(parents=True,exist_ok=True)
@@ -235,8 +285,50 @@ def main():
         "Không tự suy luận/gán các kênh Red, Green, NIR từ ma trận RAW 2D mosaic."
     ]
     print("\n".join(report_lines))
-    analyze("10_anh_single_shots",p/"data/single_shots/raw",p/"data/single_shots/jpg",out/"ket_qua_single_shots.csv",report_lines)
-    analyze("20_anh_intervalometer",p/"data/intervalometer/raw",p/"data/intervalometer/jpg",out/"ket_qua_20_anh.csv",report_lines)
+
+    # Hỗ trợ cấu trúc gộp chung RAW+JPG trong single_shots/ và intervalometer/ (vẫn tương thích nếu có thư mục con raw/jpg)
+    lan1_dir = p / "data" / "Lan1"
+    if not lan1_dir.exists():
+        lan1_dir = p / "data"
+
+    analyze("10_anh_single_shots_Lan1", lan1_dir / "single_shots", lan1_dir / "single_shots", out / "ket_qua_single_shots.csv", report_lines)
+    analyze("20_anh_intervalometer_Lan1", lan1_dir / "intervalometer", lan1_dir / "intervalometer", out / "ket_qua_20_anh.csv", report_lines)
+
+    lan2_dir = p / "data" / "Lan2"
+    if lan2_dir.exists():
+        l2_frames = []
+        # Lần 2 chỉ chụp ảnh đơn (single_shots) theo từng mức shutter: data/Lan2/<shutter>/single_shots/ (gộp chung RAW+JPG)
+        shutter_dirs = sorted(
+            d for d in lan2_dir.iterdir()
+            if d.is_dir() and d.name not in ("single_shots", "intervalometer")
+        )
+        if shutter_dirs:
+            for sh_dir in shutter_dirs:
+                ss_dir = sh_dir / "single_shots"
+                df_part = analyze(
+                    f"Lan2_{sh_dir.name}_single_shots",
+                    ss_dir,
+                    ss_dir,
+                    out / f"ket_qua_lan2_{sh_dir.name}_single_shots.csv",
+                    report_lines,
+                )
+                if not df_part.empty:
+                    l2_frames.append(df_part)
+        else:
+            ss_dir = lan2_dir / "single_shots"
+            df_part = analyze(
+                "Lan2_single_shots",
+                ss_dir,
+                ss_dir,
+                out / "ket_qua_lan2_single_shots.csv",
+                report_lines,
+            )
+            if not df_part.empty:
+                l2_frames.append(df_part)
+        if l2_frames:
+            pd.concat(l2_frames, ignore_index=True).to_csv(out / "ket_qua_anh_chup_2.csv", index=False, encoding="utf-8-sig")
+            print(f"=> Đã lưu tổng hợp Lần 2: {out/'ket_qua_anh_chup_2.csv'}")
+
     report_path=out/"raw_report.txt"
     report_path.write_text("\n".join(report_lines),encoding="utf-8")
     print(f"\nHoàn tất. Đã lưu báo cáo chi tiết tại: {report_path}")
