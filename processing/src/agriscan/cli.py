@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from agriscan.anomalies.temporal import compare_survey_outputs
 from agriscan.calibration.band_extractor import extract_bands_from_raw
 from agriscan.calibration.reflectance import (
     calibrate_raw_image,
@@ -72,6 +73,14 @@ def main() -> None:
     g1.add_argument('measurements_json', type=Path, help='JSON list of timepoint reflectance measurements')
     g1.add_argument('--max-deviation', type=float, default=5.0)
     g1.add_argument('--reference-mode', choices=('mean', 'first'), default='mean')
+    compare = commands.add_parser(
+        'compare-surveys',
+        help='Method C: detect temporal NDVI drops between two processed survey directories',
+    )
+    compare.add_argument('--current', type=Path, required=True, help='Current processed survey directory')
+    compare.add_argument('--reference', type=Path, required=True, help='Reference (previous) processed survey directory')
+    compare.add_argument('--output', type=Path, required=True, help='Output directory for temporal alerts')
+    compare.add_argument('--config', type=Path, default=None, help='Optional workflow YAML override')
 
     args = parser.parse_args()
     try:
@@ -117,6 +126,12 @@ def main() -> None:
             print(json.dumps(g1_report, indent=2, ensure_ascii=False))
             if not g1_report['passed']:
                 raise SystemExit(1)
+        elif args.command == 'compare-surveys':
+            from agriscan.pipeline.workflow_config import load_workflow_config
+
+            cfg = load_workflow_config(args.config)
+            report = compare_survey_outputs(args.current, args.reference, args.output, config=cfg)
+            print(json.dumps(report, indent=2, ensure_ascii=False))
         elif args.command == 'demo':
             run_demo(output_dir=args.output, config_path=args.config)
         elif args.command == 'analyze':
