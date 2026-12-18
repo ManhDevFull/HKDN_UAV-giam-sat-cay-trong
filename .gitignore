@@ -132,3 +132,5 @@ Anh_Lab3_Lan2/
 ~$*.docx
 *_moi.xlsx
 *_moi.docx
+# Báo cáo tuần nộp riêng qua Drive
+/reports/

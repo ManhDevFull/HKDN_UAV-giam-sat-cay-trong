@@ -130,3 +130,12 @@ def test_compare_survey_outputs_exports_group_c_geojson_and_csv(tmp_path):
     assert props["status"] == "PENDING"
     assert (out_dir / "alerts.csv").is_file()
     assert (out_dir / "temporal_report.json").is_file()
+
+
+def test_relative_signal_cannot_be_compared_across_surveys(tmp_path):
+    (tmp_path / "maps").mkdir()
+    (tmp_path / "maps/statistics.json").write_text(json.dumps({"survey_id":"x", "plot_id":"p"}))
+    (tmp_path / "summary.json").write_text(json.dumps({
+        "analysis_eligibility": {"cross_survey_comparison": False}}))
+    with pytest.raises(ValueError, match="not eligible"):
+        compare_survey_outputs(tmp_path, tmp_path, tmp_path / "output")

@@ -171,7 +171,8 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                 phase = 'preprocessing'
                 if no_mosaic:
                     config["mosaicking"]["enabled"] = False
-                prepared = prepare_images(source, stage.parent / 'prepared', metadata, config)
+                prepared = prepare_images(source, stage.parent / 'prepared', metadata,
+                                          dict(config, require_reference=True))
                 diagnostics['preprocessing'] = prepared['report']
                 _write_json(stage / 'preprocessing.json', prepared['report'])
                 use_odm = bool(config['mosaicking'].get('enabled', True)) and not no_mosaic
@@ -219,7 +220,7 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                     _write_json(stage / 'mosaic_quality.json', odm)
                     report = _analyze(stage, mosaic, config, str(metadata['survey_id']), str(metadata['plot_id']),
                                       boundary_path=boundary, quality=odm,
-                                      source_info={'type': 'raw_odm_mosaic', 'counts': validation['counts'],
+                                      source_info={'filter': 'RGN', 'reference_qc': prepared['report'].get('reference_qc'), 'type': 'raw_odm_mosaic', 'counts': validation['counts'],
                                                    'prepared_images': prepared['report']['prepared_count'],
                                                    'rejected_images': prepared['report']['rejected_count'],
                                                    'gcp_used': gcp_file is not None})
@@ -231,7 +232,9 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                     mosaic = stage / 'maps' / 'orthomosaic.tif'
                     mosaic.parent.mkdir(parents=True, exist_ok=True)
                     scale = float(config['mosaicking']['common_scale'])
-                    gsd_m = float(metadata.get('gsd_cm') or 0.14) / 100.0
+                    if not metadata.get('gsd_cm'):
+                        raise WorkflowError('Missing measured gsd_cm for single-frame map')
+                    gsd_m = float(metadata['gsd_cm']) / 100.0
                     pos = prepared['positions'].get(frame_name)
                     if pos is not None:
                         from pyproj import Transformer
@@ -240,7 +243,7 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                         crs_code = f"EPSG:{32600 + utm_zone if lat >= 0 else 32700 + utm_zone}"
                         easting, northing = Transformer.from_crs('EPSG:4326', crs_code, always_xy=True).transform(lon, lat)
                     else:
-                        crs_code, easting, northing = 'EPSG:32649', 684000.0, 1777000.0
+                        raise WorkflowError('Missing GPS for single-frame map; cannot assign coordinates')
                     import tifffile
                     from rasterio.transform import from_origin
                     raw_dn = tifffile.imread(frame_path)
@@ -263,11 +266,13 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                     _write_json(stage / 'mosaic_quality.json', odm)
                     report = _analyze(stage, mosaic, config, str(metadata['survey_id']), str(metadata['plot_id']),
                                       boundary_path=boundary, quality=odm,
-                                      source_info={'type': 'raw_single_frame_no_mosaic', 'counts': validation['counts'],
+                                      source_info={'filter': 'RGN', 'reference_qc': prepared['report'].get('reference_qc'), 'type': 'raw_single_frame_no_mosaic', 'counts': validation['counts'],
                                                    'prepared_images': prepared['report']['prepared_count'],
                                                    'rejected_images': prepared['report']['rejected_count'],
                                                    'analyzed_frame': first_record['source']})
             except Exception as exc:
+                if phase == 'preprocessing':
+                    diagnostics['qc'] = {'status': 'FAIL', 'reason': str(exc)}
                 log_path = getattr(exc, 'log_path', None)
                 if log_path and Path(log_path).is_file():
                     with Path(log_path).open('rb') as log:

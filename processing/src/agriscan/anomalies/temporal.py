@@ -202,6 +202,11 @@ def compare_survey_outputs(
 
     cur_elig = (cur_summary or {}).get("analysis_eligibility", {})
     ref_elig = (ref_summary or {}).get("analysis_eligibility", {})
+    for summary, eligibility in ((cur_summary, cur_elig), (ref_summary, ref_elig)):
+        if eligibility.get("cross_survey_comparison") is False:
+            raise ValueError("Survey not eligible for cross-survey comparison")
+        if (summary or {}).get("source", {}).get("filter", "RGN") != "RGN":
+            raise ValueError("Method C only supports RGN")
     calibration_compatible = bool(
         cur_elig.get("absolute_reflectance", False) and ref_elig.get("absolute_reflectance", False)
     )

@@ -85,6 +85,9 @@ python -m agriscan.cli extract-bands ..\assets\survey_2026-11-02\raw\2026_1102_0
 - Thêm cờ `--full-res` nếu muốn nội suy từ độ phân giải mặt phẳng Bayer gốc (`1500×2000`) lên `3000×4000`.
 
 ### 3.5. Chạy Pipeline 1 lệnh trên bộ ảnh thật (`process`)
+
+Cần [khai báo ảnh tối, tấm trắng và ROI](../BaiLab/README.md) theo Phương án B. Thiếu dữ liệu hoặc QC không đạt sẽ dừng và ghi `*.failure.json`.
+
 ```powershell
 python -m agriscan.cli process --input ..\assets\survey_2026-11-02 --output output/survey-real-test --experimental
 ```
