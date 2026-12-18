@@ -41,7 +41,9 @@ def validate_metadata(
     if data.get("datetime_end") not in (None, ""):
         dt_end = _parse_iso_datetime(data.get("datetime_end"), "datetime_end", errors)
 
-    if dt_start is not None and dt_end is not None and dt_start > dt_end:
+    if dt_start and dt_end and dt_start.tzinfo != dt_end.tzinfo:
+        errors.append("Inconsistent time zones")
+    elif dt_start is not None and dt_end is not None and dt_start > dt_end:
         errors.append("'datetime_start' must not be after 'datetime_end'.")
 
     method = data.get("acquisition_method")
