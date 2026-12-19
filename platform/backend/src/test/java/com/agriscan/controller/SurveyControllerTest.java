@@ -47,7 +47,7 @@ class SurveyControllerTest {
         SurveyResponse item = new SurveyResponse(
                 surveyId, plotId, "Vườn A", "SRV-001",
                 OffsetDateTime.now(), null, "drone", "An",
-                "Mavic 3M", "NIR", "PENDING", null, null, null, OffsetDateTime.now()
+                "Mavic 3M", "NIR", "PENDING", null, null, null, null, OffsetDateTime.now()
         );
         when(surveyService.getSurveys(any(), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item)));
@@ -115,9 +115,11 @@ class SurveyControllerTest {
         UUID plotId = UUID.randomUUID();
         SurveyResultsResponse results = new SurveyResultsResponse(
                 surveyId, plotId, "Vườn A", "SRV-001", "COMPLETED",
+                null, null, null, null,
                 false,
                 List.of(List.of(10.85, 106.76), List.of(10.851, 106.761)),
                 null, "/api/surveys/" + surveyId + "/files/ndvi-preview",
+                "/api/surveys/" + surveyId + "/files/ortho-preview",
                 "/api/surveys/" + surveyId + "/files/orthomosaic",
                 "/api/surveys/" + surveyId + "/files/ndvi",
                 null, null, null, null, null, null,

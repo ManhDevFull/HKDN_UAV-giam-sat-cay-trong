@@ -1,9 +1,13 @@
 package com.agriscan.exception;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,11 +15,18 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private final ObjectMapper objectMapper;
+
+    public GlobalExceptionHandler(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
@@ -68,6 +79,37 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.CONFLICT, "Database constraint violation: " + ex.getMostSpecificCause().getMessage(),
                 request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles cases where the response Content-Type has already been locked to a
+     * non-JSON media type (e.g. image/tiff when serving a GeoTIFF file) and a
+     * downstream exception prevents writing the actual payload. Spring's default
+     * message converters cannot write JSON as image/tiff, which results in
+     * HttpMessageNotWritableException. We reset the content type and write the
+     * error body directly to the servlet response so the client always receives
+     * a parseable JSON error instead of a blank/invalid response.
+     */
+    @ExceptionHandler(HttpMessageNotWritableException.class)
+    public void handleMessageNotWritable(
+            HttpMessageNotWritableException ex,
+            HttpServletRequest request,
+            HttpServletResponse response
+    ) throws IOException {
+        response.resetBuffer();
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
+
+        ApiErrorResponse body = new ApiErrorResponse(
+                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
+                ex.getMessage() != null ? ex.getMessage() : "Error response could not be written with the preset content type",
+                request.getRequestURI()
+        );
+
+        response.getWriter().write(objectMapper.writeValueAsString(body));
+        response.getWriter().flush();
     }
 
     @ExceptionHandler(Exception.class)

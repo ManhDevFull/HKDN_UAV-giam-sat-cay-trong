@@ -17,6 +17,7 @@ public record SurveyResponse(
         String processingStatus,
         String metadataPath,
         String orthomosaicPath,
+        String orthoPreviewPath,
         String ndviPath,
         OffsetDateTime createdAt
 ) {

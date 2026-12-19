@@ -28,8 +28,8 @@ export default function MapLayerControl({
           />
           <span>
             Lớp ảnh Orthomosaic{' '}
-            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : 'demo'}`}>
-              {orthomosaicStatus}
+            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : orthomosaicStatus === 'PREVIEW' ? 'preview' : 'demo'}`}>
+              {orthomosaicStatus === 'LIVE' ? 'LIVE' : orthomosaicStatus === 'PREVIEW' ? 'XEM TRƯỚC' : 'DEMO'}
             </span>
           </span>
         </label>

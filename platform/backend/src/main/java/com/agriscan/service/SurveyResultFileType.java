@@ -12,6 +12,7 @@ public enum SurveyResultFileType {
     ORTHOMOSAIC("orthomosaic", "orthomosaic", List.of(".tif", ".tiff", ".png", ".jpg", ".jpeg")),
     NDVI("ndvi", "ndvi", List.of(".tif", ".tiff", ".png", ".jpg", ".jpeg")),
     VEGETATION_MASK("vegetation-mask", "vegetation_mask", List.of(".tif", ".tiff")),
+    ORTHO_PREVIEW("ortho-preview", "ortho_preview", List.of(".png", ".jpg", ".jpeg", ".webp")),
     NDVI_PREVIEW("ndvi-preview", "ndvi_preview", List.of(".png", ".jpg", ".jpeg", ".webp")),
     GRID("grid", "grid", List.of(".geojson", ".json")),
     STATISTICS("statistics", "statistics", List.of(".json", ".csv", ".xlsx")),

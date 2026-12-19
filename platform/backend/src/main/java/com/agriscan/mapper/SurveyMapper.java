@@ -25,6 +25,7 @@ public class SurveyMapper {
                 survey.getProcessingStatus(),
                 toPublicFileRef(id, "processing-report", survey.getMetadataPath()),
                 toPublicFileRef(id, "orthomosaic", survey.getOrthomosaicPath()),
+                toPublicFileRef(id, "ortho-preview", survey.getOrthoPreviewPath()),
                 toPublicFileRef(id, "ndvi", survey.getNdviPath()),
                 survey.getCreatedAt()
         );
