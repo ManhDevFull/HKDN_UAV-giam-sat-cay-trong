@@ -353,17 +353,24 @@ public class ProcessingResultService {
         List<List<Double>> orthomosaicBounds = computeOrthomosaicBounds(plotId, surveyId, indexValues);
 
         List<IndexValueSummaryResponse> summaries = indexValues.stream()
-                .map(iv -> new IndexValueSummaryResponse(
-                        iv.getId(),
-                        iv.getUnit().getUnitCode(),
-                        iv.getIndexName(),
-                        iv.getMeanValue(),
-                        iv.getMedianValue(),
-                        iv.getStdValue(),
-                        iv.getMinValue(),
-                        iv.getMaxValue(),
-                        iv.getPixelCount()
-                ))
+                .map(iv -> {
+                    AnalysisUnit unit = iv.getUnit();
+                    Point center = unit != null ? unit.getCenterPoint() : null;
+                    // JTS Point.getY() = latitude (Vĩ độ), getX() = longitude (Kinh độ), SRID 4326.
+                    return new IndexValueSummaryResponse(
+                            iv.getId(),
+                            unit != null ? unit.getUnitCode() : null,
+                            iv.getIndexName(),
+                            iv.getMeanValue(),
+                            iv.getMedianValue(),
+                            iv.getStdValue(),
+                            iv.getMinValue(),
+                            iv.getMaxValue(),
+                            iv.getPixelCount(),
+                            center != null ? center.getY() : null,
+                            center != null ? center.getX() : null
+                    );
+                })
                 .toList();
 
         return new SurveyResultsResponse(

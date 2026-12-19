@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
 
@@ -47,6 +47,8 @@ export default function SurveysPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const navigate = useNavigate();
+
   const [form, setForm] = useState({
     plotId: '',
     surveyCode: '',
@@ -69,6 +71,7 @@ export default function SurveysPage() {
   const [selectedResults, setSelectedResults] = useState(null);
   const [loadingResults, setLoadingResults] = useState(false);
   const [editingSurvey, setEditingSurvey] = useState(null);
+  const [focusUnit, setFocusUnit] = useState(null);
 
   // ... (inside component)
   const handleUpdateSurvey = async (e) => {
@@ -116,6 +119,17 @@ export default function SurveysPage() {
   useEffect(() => {
     loadSurveys(filterPlotId, filterStatus);
   }, [filterPlotId, filterStatus]);
+
+  // Khi người dùng bấm "Xem trên bản đồ" từ bảng chỉ số theo ô lưới,
+  // điều hướng sang trang bản đồ và truyền tâm ô lưới để nhảy tới vị trí đó.
+  useEffect(() => {
+    if (!focusUnit) return;
+    navigate(
+      `/map?focusUnit=1&unitCode=${encodeURIComponent(focusUnit.unitCode)}&unitLat=${encodeURIComponent(
+        String(focusUnit.centerLat)
+      )}&unitLon=${encodeURIComponent(String(focusUnit.centerLon))}`
+    );
+  }, [focusUnit, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -854,23 +868,57 @@ export default function SurveysPage() {
                     <th>Std</th>
                     <th>Min / Max</th>
                     <th>Pixel</th>
+                    <th>Vị trí (Vĩ / Kinh độ)</th>
+                    <th>Hành động</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedResults.indexValues.slice(0, 20).map((iv) => (
-                    <tr key={iv.id}>
-                      <td><code>{iv.unitCode}</code></td>
-                      <td>{iv.indexName}</td>
-                      <td>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
-                      <td>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
-                      <td>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
-                      <td>
-                        {iv.minValue != null ? iv.minValue.toFixed(3) : '—'} /{' '}
-                        {iv.maxValue != null ? iv.maxValue.toFixed(3) : '—'}
-                      </td>
-                      <td>{iv.pixelCount ?? '—'}</td>
-                    </tr>
-                  ))}
+                  {selectedResults.indexValues.slice(0, 20).map((iv) => {
+                    const lat = iv.centerLat != null ? iv.centerLat.toFixed(5) : '—';
+                    const lon = iv.centerLon != null ? iv.centerLon.toFixed(5) : '—';
+                    const hasPos = iv.centerLat != null && iv.centerLon != null;
+                    return (
+                      <tr key={iv.id}>
+                        <td><code>{iv.unitCode}</code></td>
+                        <td>{iv.indexName}</td>
+                        <td>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
+                        <td>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
+                        <td>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
+                        <td>
+                          {iv.minValue != null ? iv.minValue.toFixed(3) : '—'} /{' '}
+                          {iv.maxValue != null ? iv.maxValue.toFixed(3) : '—'}
+                        </td>
+                        <td>{iv.pixelCount ?? '—'}</td>
+                        <td>
+                          {hasPos ? (
+                            <span style={{ whiteSpace: 'nowrap' }}>
+                              {lat} / {lon}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#9ca3af' }}>Chưa xác định</span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={!hasPos}
+                            style={{ fontSize: '0.75rem', padding: '4px 8px' }}
+                            onClick={() =>
+                              hasPos &&
+                              setFocusUnit({
+                                unitCode: iv.unitCode,
+                                centerLat: iv.centerLat,
+                                centerLon: iv.centerLon,
+                              })
+                            }
+                          >
+                            Xem trên bản đồ
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

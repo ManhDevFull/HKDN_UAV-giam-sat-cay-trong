@@ -14,6 +14,9 @@ export default function MapPage() {
   const initialPlotId = searchParams.get('plotId') || '';
   const initialSurveyId = searchParams.get('surveyId') || '';
   const initialAlertId = searchParams.get('alertId') || '';
+  const focusUnitLat = searchParams.get('unitLat') || null;
+  const focusUnitLon = searchParams.get('unitLon') || null;
+  const focusUnitCode = searchParams.get('unitCode') || null;
   const stateFocusAlert = location.state?.focusAlert || null;
 
   const [plots, setPlots] = useState([]);
@@ -23,6 +26,17 @@ export default function MapPage() {
   const [surveyResults, setSurveyResults] = useState(null);
   const [alertsGeoJson, setAlertsGeoJson] = useState(null);
   const [surveyAlerts, setSurveyAlerts] = useState([]);
+  const initialFocusUnit =
+    focusUnitLat != null && focusUnitLon != null
+      ? {
+          id: `unit-${focusUnitCode || ''}`,
+          alertCode: focusUnitCode ? `Ô lưới ${focusUnitCode}` : 'Ô lưới',
+          bounds: null,
+          center: [parseFloat(focusUnitLat), parseFloat(focusUnitLon)],
+          tick: Date.now(),
+        }
+      : null;
+
   const [focusTarget, setFocusTarget] = useState(
     stateFocusAlert
       ? {
@@ -32,7 +46,7 @@ export default function MapPage() {
           center: stateFocusAlert.center,
           tick: Date.now(),
         }
-      : null
+      : initialFocusUnit
   );
   const [isDemo, setIsDemo] = useState(false);
 
@@ -327,7 +341,21 @@ export default function MapPage() {
                         <div style={{ fontSize: '0.78rem', color: '#6b7280' }}>{alert.reason}</div>
                       )}
                     </td>
-                    <td><code>{alert.unitCode}</code></td>
+                    <td>
+                      <code>{alert.unitCode}</code>
+                      {alert.center?.[0] != null && alert.center?.[1] != null ? (
+                        <>
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 2 }}>
+                            Kinh độ {alert.center[1].toFixed(5)}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 2 }}>
+                            Vĩ độ {alert.center[0].toFixed(5)}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginTop: 2 }}>Chưa xác định vị trí</div>
+                      )}
+                    </td>
                     <td>
                       <b>{alert.indexName}</b>:{' '}
                       {alert.observedValue != null ? Number(alert.observedValue).toFixed(3) : '—'}

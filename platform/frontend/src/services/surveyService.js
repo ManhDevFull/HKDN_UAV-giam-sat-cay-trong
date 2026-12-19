@@ -96,6 +96,7 @@ export const surveyService = {
       'ndvi',
       'vegetationMask',
       'ndviPreview',
+      'orthoPreview',
       'grid',
       'statistics',
       'alerts',
