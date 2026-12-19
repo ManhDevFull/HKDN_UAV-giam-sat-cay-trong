@@ -1,1 +1,1 @@
-ALTER TABLE surveys ADD COLUMN ortho_preview_path TEXT;
+ALTER TABLE surveys ADD COLUMN IF NOT EXISTS ortho_preview_path TEXT;
