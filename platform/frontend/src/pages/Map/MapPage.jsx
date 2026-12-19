@@ -145,8 +145,15 @@ export default function MapPage() {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const isPreviewOnly = Boolean(
+    orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo && orthomosaicSource.preview
+  );
   const orthoStatus =
-    orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo ? 'LIVE' : 'DEMO';
+    orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo
+      ? isPreviewOnly
+        ? 'PREVIEW'
+        : 'LIVE'
+      : 'DEMO';
   const alertsStatus = alertsGeoJson && !isSyntheticDemo ? 'LIVE' : 'DEMO';
 
   return (
@@ -221,7 +228,9 @@ export default function MapPage() {
             {orthomosaicSource && !orthomosaicSource.isDemo
               ? isSyntheticDemo
                 ? 'Đang hiển thị từ Server (DEMO/MOCK)'
-                : 'Đang hiển thị từ Server (LIVE)'
+                : isPreviewOnly
+                  ? 'Xem ảnh xem trước (PREVIEW) — ảnh bản đồ đầy đủ chưa sẵn sàng'
+                  : 'Đang hiển thị từ Server (LIVE)'
               : 'Chưa có file ảnh web từ Server — đang hiển thị lớp DEMO'}
           </span>
         </div>

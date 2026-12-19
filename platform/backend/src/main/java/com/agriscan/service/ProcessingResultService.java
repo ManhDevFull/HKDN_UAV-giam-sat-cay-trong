@@ -54,6 +54,7 @@ public class ProcessingResultService {
             MultipartFile ndvi,
             MultipartFile vegetationMask,
             MultipartFile ndviPreview,
+            MultipartFile orthoPreview,
             MultipartFile grid,
             MultipartFile statistics,
             MultipartFile alerts,
@@ -62,7 +63,8 @@ public class ProcessingResultService {
     ) {
         public boolean hasAnyFile() {
             return isPresent(orthomosaic) || isPresent(ndvi) || isPresent(vegetationMask)
-                    || isPresent(ndviPreview) || isPresent(grid) || isPresent(statistics)
+                    || isPresent(ndviPreview) || isPresent(orthoPreview)
+                    || isPresent(grid) || isPresent(statistics)
                     || isPresent(alerts) || isPresent(processingReport);
         }
 
@@ -266,8 +268,26 @@ public class ProcessingResultService {
         // 7. Persist validated files to server-managed storage directory after DB persistence succeeds
         List<String> storedFiles = new ArrayList<>();
 
-        storeIfPresent(plotId, surveyId, SurveyResultFileType.ORTHOMOSAIC, payload.orthomosaic(), storedFiles)
-                .ifPresent(survey::setOrthomosaicPath);
+        String orthoPreviewPath = null;
+        Optional<String> orthoPath = storeIfPresent(plotId, surveyId, SurveyResultFileType.ORTHOMOSAIC, payload.orthomosaic(), storedFiles);
+        if (payload.orthoPreview() != null && !payload.orthoPreview().isEmpty()) {
+            orthoPreviewPath = storeIfPresent(plotId, surveyId, SurveyResultFileType.ORTHO_PREVIEW, payload.orthoPreview(), storedFiles)
+                    .orElse(null);
+        } else if (orthoPath.isPresent()) {
+            // Derive ortho-preview from orthomosaic when no dedicated preview uploaded:
+            // browser-renderable orthomosaics (png/jpg/webp) serve as their own preview;
+            // .tif orthomosaics remain raw-only and get no server-side raster conversion.
+            String orthoName = storageService.findSurveyFilePath(plotId, surveyId, SurveyResultFileType.ORTHOMOSAIC)
+                    .map(p -> p.getFileName().toString())
+                    .filter(n -> n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp"))
+                    .orElse(null);
+            if (orthoName != null) {
+                orthoPreviewPath = orthoPath.get();
+            }
+        }
+        survey.setOrthomosaicPath(orthoPath.orElse(survey.getOrthomosaicPath()));
+        survey.setOrthoPreviewPath(orthoPreviewPath);
+
         storeIfPresent(plotId, surveyId, SurveyResultFileType.NDVI, payload.ndvi(), storedFiles)
                 .ifPresent(survey::setNdviPath);
         storeIfPresent(plotId, surveyId, SurveyResultFileType.VEGETATION_MASK, payload.vegetationMask(), storedFiles);
@@ -324,9 +344,11 @@ public class ProcessingResultService {
         String orthomosaicDownloadUrl = resolveDownloadUrl(plotId, surveyId, SurveyResultFileType.ORTHOMOSAIC, survey.getOrthomosaicPath());
         String ndviDownloadUrl = resolveDownloadUrl(plotId, surveyId, SurveyResultFileType.NDVI, survey.getNdviPath());
         String ndviPreviewUrl = resolveDownloadUrl(plotId, surveyId, SurveyResultFileType.NDVI_PREVIEW, null);
+        String orthoPreviewUrl = resolveDownloadUrl(plotId, surveyId, SurveyResultFileType.ORTHO_PREVIEW, survey.getOrthoPreviewPath());
 
         // Only expose browser-renderable image/tile URLs as orthomosaicUrl for Leaflet ImageOverlay/TileLayer
-        String browserRenderableOrthoUrl = resolveBrowserRenderableOrthoUrl(plotId, surveyId, survey.getOrthomosaicPath());
+        // Priority: ortho-preview (browser-renderable) > orthomosaic (if browser-renderable) > null
+        String browserRenderableOrthoUrl = resolveBrowserRenderableOrthoUrl(plotId, surveyId, survey.getOrthomosaicPath(), orthoPreviewUrl);
         Boolean syntheticDemo = isSyntheticDemoReport(reportNode);
         List<List<Double>> orthomosaicBounds = computeOrthomosaicBounds(plotId, surveyId, indexValues);
 
@@ -350,10 +372,15 @@ public class ProcessingResultService {
                 survey.getPlot().getName(),
                 survey.getSurveyCode(),
                 survey.getProcessingStatus(),
+                survey.getStartedAt(),
+                survey.getEndedAt(),
+                survey.getOperator(),
+                survey.getCameraFilter(),
                 syntheticDemo,
                 orthomosaicBounds,
                 browserRenderableOrthoUrl,
                 ndviPreviewUrl,
+                orthoPreviewUrl,
                 orthomosaicDownloadUrl,
                 ndviDownloadUrl,
                 resolveDownloadUrl(plotId, surveyId, SurveyResultFileType.VEGETATION_MASK, null),
@@ -447,14 +474,20 @@ public class ProcessingResultService {
         return null;
     }
 
-    private String resolveBrowserRenderableOrthoUrl(UUID plotId, UUID surveyId, String orthomosaicPath) {
+    private String resolveBrowserRenderableOrthoUrl(UUID plotId, UUID surveyId, String orthomosaicPath, String orthoPreviewUrl) {
+        // Priority 1: dedicated ortho-preview (always browser-renderable png/jpg/webp)
+        if (orthoPreviewUrl != null) {
+            return orthoPreviewUrl;
+        }
+        // Priority 2: orthomosaic stored file if it is browser-renderable
         Optional<Path> storedOrtho = storageService.findSurveyFilePath(plotId, surveyId, SurveyResultFileType.ORTHOMOSAIC);
         if (storedOrtho.isPresent()) {
             String name = storedOrtho.get().getFileName().toString().toLowerCase(Locale.ROOT);
-            if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+            if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".webp")) {
                 return "/api/surveys/" + surveyId + "/files/orthomosaic";
             }
         }
+        // Priority 3: fallback external/API/path URL for orthomosaic
         if (orthomosaicPath != null) {
             String lower = orthomosaicPath.toLowerCase(Locale.ROOT);
             boolean isExternalOrTile = orthomosaicPath.contains("{z}")

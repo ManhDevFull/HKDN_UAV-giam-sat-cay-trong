@@ -54,6 +54,9 @@ public class Survey {
     @Column(name = "orthomosaic_path", columnDefinition = "TEXT")
     private String orthomosaicPath;
 
+    @Column(name = "ortho_preview_path", columnDefinition = "TEXT")
+    private String orthoPreviewPath;
+
     @Column(name = "ndvi_path", columnDefinition = "TEXT")
     private String ndviPath;
 
