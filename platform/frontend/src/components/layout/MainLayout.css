@@ -1,8 +1,10 @@
 .app-shell {
+  position: relative;
   display: flex;
   min-height: 100vh;
   background: #f4f7f5;
   color: #1f2937;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -13,6 +15,14 @@
   flex-direction: column;
   padding: 20px 14px;
   flex-shrink: 0;
+  /* Cố định sidebar không trượt đi khi cuộn nội dung bên phải */
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  z-index: 100;
 }
 
 .brand {
@@ -81,6 +91,8 @@
 
 .main-content {
   flex: 1;
+  margin-left: 240px;
   padding: 24px;
   overflow-y: auto;
+  box-sizing: border-box;
 }
