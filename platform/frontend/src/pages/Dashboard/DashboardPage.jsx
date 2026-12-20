@@ -6,7 +6,6 @@ import { alertService } from '../../services/alertService';
 export default function DashboardPage() {
   const [plots, setPlots] = useState([]);
   const [alertCount, setAlertCount] = useState(0);
-  const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -15,7 +14,6 @@ export default function DashboardPage() {
       .list({ size: 50 })
       .then((res) => {
         setPlots(res.items);
-        setIsDemo(res.isDemo);
       })
       .catch((err) => setError(err.message || 'Không thể kết nối Backend API.'));
     alertService
@@ -44,13 +42,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {isDemo && (
-        <div className="demo-banner">
-          <strong>Chế độ DEMO:</strong> Chưa kết nối được Backend API — đang hiển thị dữ liệu mẫu từ{' '}
-          <code>src/mock/</code>.
-        </div>
-      )}
-
       <div className="card-grid">
         <div className="card">
           <h3>Tổng số vùng trồng (Plots)</h3>
@@ -61,7 +52,7 @@ export default function DashboardPage() {
           <div className="stat-value">{totalAreaHa.toFixed(2)} ha</div>
         </div>
         <div className="card">
-          <h3>Cảnh báo bất thường {isDemo ? '(DEMO)' : ''}</h3>
+          <h3>Cảnh báo bất thường</h3>
           <div className="stat-value">{alertCount}</div>
         </div>
       </div>

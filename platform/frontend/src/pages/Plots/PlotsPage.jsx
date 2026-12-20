@@ -21,7 +21,6 @@ const DEFAULT_POLYGON = JSON.stringify(
 export default function PlotsPage() {
   const [plots, setPlots] = useState([]);
   const [keyword, setKeyword] = useState('');
-  const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     name: '',
@@ -35,7 +34,6 @@ export default function PlotsPage() {
     try {
       const res = await plotService.list({ keyword: search });
       setPlots(res.items);
-      setIsDemo(res.isDemo);
     } catch (err) {
       setError(err.message || 'Không thể tải danh sách vùng trồng từ Backend.');
     }
@@ -96,13 +94,6 @@ export default function PlotsPage() {
           </button>
         </form>
       </div>
-
-      {isDemo && (
-        <div className="demo-banner">
-          <strong>Chế độ DEMO:</strong> Backend chưa sẵn sàng — danh sách đang dùng dữ liệu mẫu{' '}
-          <code>plots.mock.json</code>. Cần bật Backend để tạo/xóa Plot thật.
-        </div>
-      )}
 
       {error && (
         <div className="demo-banner" style={{ background: '#fee2e2', borderColor: '#ef4444', color: '#991b1b' }}>
@@ -172,12 +163,7 @@ export default function PlotsPage() {
         <tbody>
           {plots.map((plot) => (
             <tr key={plot.id}>
-              <td>
-                {plot.name}{' '}
-                {plot.demoLabel && (
-                  <span style={{ color: '#b45309', fontSize: '0.78rem', fontWeight: 600 }}>[DEMO]</span>
-                )}
-              </td>
+              <td>{plot.name}</td>
               <td>{plot.cropType}</td>
               <td>{plot.ownerName || '—'}</td>
               <td>{plot.areaM2 ? Number(plot.areaM2).toLocaleString('vi-VN') : '—'}</td>
@@ -185,7 +171,6 @@ export default function PlotsPage() {
                 <button
                   type="button"
                   className="btn btn-danger"
-                  disabled={Boolean(plot.demoLabel)}
                   onClick={() => handleDelete(plot.id)}
                 >
                   Xóa

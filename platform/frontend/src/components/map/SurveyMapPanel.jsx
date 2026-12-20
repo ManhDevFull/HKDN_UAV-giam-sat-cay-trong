@@ -126,11 +126,11 @@ export default function SurveyMapPanel({
   const visiblePlots = plot ? [plot] : [];
 
   const isPreviewOnly = Boolean(
-    orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo && orthomosaicSource.preview
+    orthomosaicSource && !isSyntheticDemo && orthomosaicSource.preview
   );
   const orthoStatus = isSyntheticDemo
     ? 'DEMO'
-    : orthomosaicSource && !orthomosaicSource.isDemo
+    : orthomosaicSource
       ? isPreviewOnly ? 'PREVIEW' : 'LIVE'
       : 'NONE';
   const alertsStatus = isSyntheticDemo
@@ -210,7 +210,7 @@ export default function SurveyMapPanel({
           </span>
           <span>
             <strong>Lớp ảnh:</strong>{' '}
-            {orthomosaicSource && !orthomosaicSource.isDemo
+            {orthomosaicSource
               ? isSyntheticDemo ? 'Đang hiển thị từ Server (DEMO/MOCK)'
                 : isPreviewOnly ? 'Xem trước (PREVIEW)'
                 : 'Đang hiển thị từ Server (LIVE)'

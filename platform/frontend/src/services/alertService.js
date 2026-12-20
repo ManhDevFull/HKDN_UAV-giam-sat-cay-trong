@@ -15,7 +15,6 @@ export const alertService = {
     return {
       items: response.data?.content || [],
       total: response.data?.totalElements || 0,
-      isDemo: false,
     };
   },
 

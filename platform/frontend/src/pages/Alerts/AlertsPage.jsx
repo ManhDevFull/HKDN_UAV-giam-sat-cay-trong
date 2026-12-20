@@ -67,7 +67,6 @@ export default function AlertsPage() {
   const [surveys, setSurveys] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [total, setTotal] = useState(0);
-  const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [filterPlotId, setFilterPlotId] = useState('');
@@ -102,7 +101,6 @@ export default function AlertsPage() {
       });
       setAlerts(res.items || []);
       setTotal(res.total || 0);
-      setIsDemo(res.isDemo || false);
       setSelectedAlertIds([]);
     } catch (err) {
       setErrorMsg('Không thể tải danh sách cảnh báo từ hệ thống.');
@@ -116,7 +114,6 @@ export default function AlertsPage() {
   }, [filterPlotId, filterSurveyId, filterStatus, filterSeverity]);
 
   const handleStatusChange = async (alert, nextStatus) => {
-    if (isDemo || alert.demoLabel) return;
     setUpdatingId(alert.id);
     setErrorMsg('');
     try {
@@ -183,11 +180,6 @@ export default function AlertsPage() {
           <p style={{ color: '#6b7280', fontSize: '0.9rem', marginTop: '4px' }}>
             Theo dõi các khu vực cây trồng cần lưu ý dựa trên phân tích ảnh UAV & chỉ số sức khỏe cây. Bấm vào cột <strong>Mã & Nội dung cảnh báo</strong> để xem thông số kỹ thuật chi tiết.
           </p>
-          {isDemo && (
-            <span style={{ display: 'inline-block', marginTop: '6px', padding: '2px 8px', background: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: 600, fontSize: '0.78rem' }}>
-              Chế độ DEMO — Dữ liệu mẫu trực quan
-            </span>
-          )}
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
@@ -424,7 +416,7 @@ export default function AlertsPage() {
                     <td style={{ padding: '16px 20px', whiteSpace: 'nowrap', width: '180px' }} onClick={(e) => e.stopPropagation()}>
                       <select
                         value={alert.status}
-                        disabled={isDemo || alert.demoLabel || updatingId === alert.id}
+                        disabled={updatingId === alert.id}
                         onChange={(e) => handleStatusChange(alert, e.target.value)}
                         style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '0.85rem', background: '#fff', fontWeight: 500, width: '100%', minWidth: '150px' }}
                       >
@@ -713,7 +705,6 @@ export default function AlertsPage() {
             status: filterStatus,
             severity: filterSeverity,
           }}
-          isDemo={isDemo}
           onClose={() => setShowWorkOrderModal(false)}
         />
       )}
@@ -721,7 +712,6 @@ export default function AlertsPage() {
       {fieldCheckTargetAlert && (
         <FieldCheckFormModal
           alert={fieldCheckTargetAlert}
-          isDemo={isDemo}
           onClose={() => setFieldCheckTargetAlert(null)}
           onSaved={handleFieldCheckSaved}
         />

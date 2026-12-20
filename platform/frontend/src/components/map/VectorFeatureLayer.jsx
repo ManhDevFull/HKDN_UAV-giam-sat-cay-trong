@@ -66,7 +66,7 @@ export default function VectorFeatureLayer({
   plots = [],
   alertsGeoJson = null,
   isSyntheticDemo = false,
-  surveyId = 'demo',
+  surveyId = 'default',
   focusedAlertCode = null,
   focusTick = 0,
   showPlots = true,
@@ -97,7 +97,6 @@ export default function VectorFeatureLayer({
           cropType: p.cropType,
           ownerName: p.ownerName,
           areaM2: p.areaM2,
-          demoLabel: p.demoLabel,
         },
         geometry: p.boundary,
       })),
@@ -107,11 +106,11 @@ export default function VectorFeatureLayer({
   const showDemoTag = Boolean(isSyntheticDemo);
 
   const onEachPlot = (feature, layer) => {
-    const { name, cropType, ownerName, areaM2, demoLabel } = feature.properties;
+    const { name, cropType, ownerName, areaM2 } = feature.properties;
     const formattedArea = areaM2 ? `${Number(areaM2).toLocaleString('vi-VN')} m²` : 'Chưa xác định';
     layer.bindPopup(
       `<div style="min-width:180px">
-        <strong>${name}</strong>${demoLabel ? ' <span style="color:#b45309">[DEMO]</span>' : ''}<br/>
+        <strong>${name}</strong><br/>
         <span>Cây trồng: <b>${cropType}</b></span><br/>
         <span>Chủ hộ/HTX: ${ownerName || '—'}</span><br/>
         <span>Diện tích: ${formattedArea}</span>

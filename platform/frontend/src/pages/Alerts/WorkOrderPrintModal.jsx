@@ -5,7 +5,6 @@ export default function WorkOrderPrintModal({
   alerts,
   selectedIds = [],
   filters = {},
-  isDemo = false,
   onClose,
 }) {
   const [assignee, setAssignee] = useState('');
@@ -20,10 +19,6 @@ export default function WorkOrderPrintModal({
       : alerts;
 
   const handleExportFile = async (format) => {
-    if (isDemo) {
-      setErrorMsg('Đang ở chế độ DEMO (chưa kết nối Backend). Vui lòng dùng nút "In / Lưu PDF" hoặc bật Backend để xuất Excel/CSV.');
-      return;
-    }
     setExporting(true);
     setErrorMsg('');
     try {
