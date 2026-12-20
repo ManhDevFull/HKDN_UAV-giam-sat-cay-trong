@@ -24,6 +24,8 @@ import demoSurveys from '../../mock/surveys.mock.json';
  *   showAlerts    - render alert layer
  *   focusTarget   - external focus target {id, alertCode, bounds, center, tick}
  *   onFocusChange - callback (focusTarget) => void when user jumps to an alert
+ *   timeline      - optional React node (discrete time slider) rendered between
+ *                   the panel header and the map (compare mode)
  *   panelClass    - extra CSS class for the panel wrapper
  */
 export default function SurveyMapPanel({
@@ -36,6 +38,7 @@ export default function SurveyMapPanel({
   focusTarget = null,
   onFocusChange = () => {},
   onSurveyReady = () => {},
+  timeline = null,
   panelClass = '',
 }) {
   const [survey, setSurvey] = useState(null);
@@ -165,6 +168,9 @@ export default function SurveyMapPanel({
         )}
       </div>
 
+      {/* Optional per-panel discrete time slider (compare mode) */}
+      {timeline}
+
       <AgriMapContainer
         plots={visiblePlots}
         focusTarget={internalFocusTarget}
@@ -211,7 +217,7 @@ export default function SurveyMapPanel({
       {/* Alert list */}
       <div className="panel-alerts">
         <div className="panel-alerts-header">
-          <strong>Danh sách cảnh báo</strong> ({surveyAlerts.length})
+          <strong>Cảnh báo — Đợt {label}</strong> ({surveyAlerts.length})
           {internalFocusTarget?.alertCode && (
             <button
               type="button"

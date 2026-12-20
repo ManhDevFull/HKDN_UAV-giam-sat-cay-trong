@@ -5,9 +5,10 @@ export default function MapLayerControl({
   onOpacityChange,
   orthomosaicStatus = 'DEMO',
   alertsStatus = 'DEMO',
+  horizontal = false,
 }) {
   return (
-    <div className="layer-control-card">
+    <div className={`layer-control-card ${horizontal ? 'horizontal' : ''}`}>
       <h4>Lớp bản đồ (Layers)</h4>
 
       <label className="layer-toggle">

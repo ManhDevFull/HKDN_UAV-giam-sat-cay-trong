@@ -82,12 +82,43 @@ export default function MapPage() {
   const [cameraFilterA, setCameraFilterA] = useState(null);
   const [cameraFilterB, setCameraFilterB] = useState(null);
   // Leaflet map instances for pan/zoom sync in compare mode.
+  const [mapSingle, setMapSingle] = useState(null);
   const [mapA, setMapA] = useState(null);
   const [mapB, setMapB] = useState(null);
 
   // Wire pan/zoom sync between the two compare maps unconditionally (Rules of Hooks).
   // useMapSync returns null when either map is missing, safe to call every render.
   useMapSync(mapA, mapB);
+
+  // Leaflet caches its container size at init. Whenever the shell is resized
+  // (sidebar collapse/expand or window resize) re-measure every live map
+  // instance — single view and both compare panels — so tiles render crisply
+  // and never appear grey or shifted.
+  const resizeMaps = useCallback(() => {
+    setTimeout(() => {
+      mapSingle?.invalidateSize?.();
+      mapA?.invalidateSize?.();
+      mapB?.invalidateSize?.();
+    }, 120);
+  }, [mapSingle, mapA, mapB]);
+
+  useEffect(() => {
+    if (mode !== MODE_COMPARE || !mapA || !mapB) return;
+    const t = setTimeout(() => {
+      mapA.invalidateSize();
+      mapB.invalidateSize();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [mode, mapA, mapB]);
+
+  useEffect(() => {
+    window.addEventListener('agriscan:resize', resizeMaps);
+    window.addEventListener('resize', resizeMaps);
+    return () => {
+      window.removeEventListener('agriscan:resize', resizeMaps);
+      window.removeEventListener('resize', resizeMaps);
+    };
+  }, [resizeMaps]);
 
   useEffect(() => {
     plotService.list({ size: 50 }).then((res) => {
@@ -267,8 +298,6 @@ export default function MapPage() {
     [surveys]
   );
 
-  // Select a survey by index in the chronological list; keeps timeA in sync so
-  // the "So sánh hai đợt" hand-off and compare sliders start at the same survey.
   const selectSingleSurvey = useCallback(
     (index) => {
       if (sortedSurveysAsc.length === 0) return;
@@ -282,9 +311,7 @@ export default function MapPage() {
     [sortedSurveysAsc]
   );
 
-  // Default both compare sliders to the latest survey time on mount / plot change.
-  // Runs only on mount / plot / survey-list change — NOT on every slider drag — so
-  // dragging the single-mode timeline slider actually drives survey selection.
+
   useEffect(() => {
     if (!timeExtent.min || !timeExtent.max || surveys.length === 0) return;
     const latestMs = timeExtent.max.getTime();
@@ -335,7 +362,6 @@ export default function MapPage() {
     []
   );
 
-  // Compact "HH:mm dd/MM/yyyy" — dùng cho dòng thông tin dưới thanh trượt.
   const fmtDateTimeCompact = useCallback(
     (iso) => {
       if (!iso) return '';
@@ -352,8 +378,6 @@ export default function MapPage() {
     []
   );
 
-  // Index of the currently selected survey in the chronological list; drives
-  // the discrete slider value (two-way sync with the Survey dropdown).
   const selectedIndex = sortedSurveysAsc.findIndex((s) => s.id === selectedSurveyId);
   const timelineSelected = selectedIndex >= 0 ? sortedSurveysAsc[selectedIndex] : null;
 
@@ -440,24 +464,63 @@ export default function MapPage() {
     const cameraMismatch =
       cameraFilterA && cameraFilterB && cameraFilterA !== cameraFilterB;
 
-    const timeMin = timeExtent.min ? timeExtent.min.getTime() : 0;
-    const timeMax = timeExtent.max ? timeExtent.max.getTime() : 0;
+    // Layer statuses for the compare view (both panels share one `layers`
+    // state, so one MapLayerControl drives both maps at once). Any demo or
+    // synthetic survey on either side → DEMO badge, mirroring the panels.
+    const compareIsDemo = [surveyA, surveyB].some(
+      (s) => !s || s.syntheticDemo || s.demoLabel
+    );
+    const compareOrthoStatus = compareIsDemo ? 'DEMO' : 'LIVE';
+    const compareAlertsStatus = compareIsDemo ? 'DEMO' : 'LIVE';
 
     return (
       <div>
-        <div className="page-header" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          <div>
-            <h2>So sánh hai đợt khảo sát cạnh nhau</h2>
-            <p style={{ margin: 0, fontSize: '0.9rem', color: '#6b7280' }}>
-              Kéo thanh trượt trên mỗi bên để chọn thời điểm khác nhau, soi trực tiếp lớp ảnh
-              orthomosaic và cảnh báo trên hai bản đồ đồng bộ pan/zoom.
-            </p>
-            {demoNotice}
+        <div className="compare-sticky-header">
+          <div className="page-header" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+            <div>
+              <h2>So sánh hai đợt khảo sát cạnh nhau</h2>
+              <p style={{ margin: 0, fontSize: '0.9rem', color: '#6b7280' }}>
+                Kéo thanh trượt trên mỗi bên để chọn thời điểm khác nhau, soi trực tiếp lớp ảnh
+                orthomosaic và cảnh báo trên hai bản đồ đồng bộ pan/zoom.
+              </p>
+              {demoNotice}
+            </div>
+            <div className="map-toolbar" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-primary" onClick={setSingleMode}>
+                ← Quay lại xem đơn lẻ
+              </button>
+            </div>
           </div>
-          <div className="map-toolbar" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-primary" onClick={setSingleMode}>
-              ← Quay lại xem đơn lẻ
-            </button>
+
+          {/* Comparison toolbar: Plot picker + shared layer control. */}
+          <div className="card">
+            <div className="map-toolbar" style={{ gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label className="toolbar-field">
+                <span>Vùng trồng (Plot):</span>
+                <select
+                  value={selectedPlotId}
+                  onChange={(e) => {
+                    setSelectedPlotId(e.target.value);
+                    setMode(MODE_COMPARE);
+                  }}
+                >
+                  {plots.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {/* Bản điều khiển lớp bản đồ áp dụng đồng bộ lên cả 2 khung bản đồ Đợt A và Đợt B */}
+            <MapLayerControl
+              layers={layers}
+              onToggle={handleToggleLayer}
+              orthomosaicOpacity={orthomosaicOpacity}
+              onOpacityChange={setOrthomosaicOpacity}
+              orthomosaicStatus={compareOrthoStatus}
+              alertsStatus={compareAlertsStatus}
+              horizontal
+            />
           </div>
         </div>
 
@@ -470,118 +533,52 @@ export default function MapPage() {
           </div>
         )}
 
-        {/* Comparison toolbar: plot + two independent time sliders */}
-        <div className="card" style={{ marginBottom: 12, overflow: 'auto' }}>
-          <div className="map-toolbar" style={{ gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label className="toolbar-field">
-              <span>Vùng trồng (Plot):</span>
-              <select
-                value={selectedPlotId}
-                onChange={(e) => {
-                  setSelectedPlotId(e.target.value);
-                  setMode(MODE_COMPARE);
-                }}
-              >
-                {plots.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="toolbar-field compare-slider-field" style={{ minWidth: 260, flex: 1 }}>
-              <span>Đợt A — thời điểm:</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <input
-                  type="range"
-                  min={timeMin}
-                  max={timeMax}
-                  step={86400000} // 1 day
-                  value={timeA != null ? timeA : timeMax}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    setTimeA(next);
-                    const s = surveyAtTime(next);
-                    handleCompareSurveyChange('A', s ? s.id : '', next);
-                  }}
-                  disabled={!timeExtent.min || !timeExtent.max}
-                />
-                <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{fmtDateTime(new Date(timeMin).toISOString())}</span>
-                  <span>
-                    {surveyA ? `${surveyA.surveyCode} · ${fmtDate(surveyA.startedAt)} → ${fmtDate(surveyA.endedAt)}` : '—'}
-                  </span>
-                  <span>{fmtDateTime(new Date(timeMax).toISOString())}</span>
-                </div>
-              </div>
-            </label>
-
-            <label className="toolbar-field compare-slider-field" style={{ minWidth: 260, flex: 1 }}>
-              <span>Đợt B — thời điểm:</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <input
-                  type="range"
-                  min={timeMin}
-                  max={timeMax}
-                  step={86400000} // 1 day
-                  value={timeB != null ? timeB : timeMax}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    setTimeB(next);
-                    const s = surveyAtTime(next);
-                    handleCompareSurveyChange('B', s ? s.id : '', next);
-                  }}
-                  disabled={!timeExtent.min || !timeExtent.max}
-                />
-                <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{fmtDateTime(new Date(timeMin).toISOString())}</span>
-                  <span>
-                    {surveyB ? `${surveyB.surveyCode} · ${fmtDate(surveyB.startedAt)} → ${fmtDate(surveyB.endedAt)}` : '—'}
-                  </span>
-                  <span>{fmtDateTime(new Date(timeMax).toISOString())}</span>
-                </div>
-              </div>
-            </label>
-          </div>
-        </div>
-
+        {/* Two equal columns, each a self-contained block: header + discrete
+            slider + map. Alerts stay in the full-width 2-col grid below so the
+            table never squeezes a map column sideways. minmax(0, 1fr) + min-width:0
+            keep the grid tracks from overflowing on narrow laptop screens. */}
         <div className="compare-container">
-          <SurveyMapPanel
-            surveyId={surveyAId}
-            plot={selectedPlot}
-            label="A"
-            opacity={0.85}
-            showPlots={layers.plots}
-            showAlerts={layers.alerts}
-            panelClass="compare-panel-a"
-            onMapReady={setMapA}
-            onSurveyReady={(s) => setCameraFilterA(s?.cameraFilter || null)}
-          />
-          <div className="compare-divider" />
-          <SurveyMapPanel
-            surveyId={surveyBId}
-            plot={selectedPlot}
-            label="B"
-            opacity={0.85}
-            showPlots={layers.plots}
-            showAlerts={layers.alerts}
-            panelClass="compare-panel-b"
-            onMapReady={setMapB}
-            onSurveyReady={(s) => setCameraFilterB(s?.cameraFilter || null)}
-          />
-        </div>
-
-        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <div className="card">
-            <div className="page-header" style={{ marginBottom: 10 }}>
-              <h3>Cảnh báo — Đợt A</h3>
-            </div>
-            <SurveyAlertListCompact surveyId={surveyAId} />
+          <div className="compare-column">
+            <SurveyMapPanel
+              surveyId={surveyAId}
+              plot={selectedPlot}
+              opacity={orthomosaicOpacity}
+              showPlots={layers.plots}
+              showAlerts={layers.alerts}
+              label="A"
+              panelClass="compare-panel-a"
+              onMapReady={setMapA}
+              onSurveyReady={(s) => setCameraFilterA(s?.cameraFilter || null)}
+              timeline={
+                <SurveyTimelineSlider
+                  surveys={sortedSurveysAsc}
+                  selectedId={surveyAId}
+                  onChange={(id, t) => handleCompareSurveyChange('A', id, t)}
+                  accent="#1e40af"
+                />
+              }
+            />
           </div>
-          <div className="card">
-            <div className="page-header" style={{ marginBottom: 10 }}>
-              <h3>Cảnh báo — Đợt B</h3>
-            </div>
-            <SurveyAlertListCompact surveyId={surveyBId} />
+          <div className="compare-column">
+            <SurveyMapPanel
+              surveyId={surveyBId}
+              plot={selectedPlot}
+              opacity={orthomosaicOpacity}
+              showPlots={layers.plots}
+              showAlerts={layers.alerts}
+              label="B"
+              panelClass="compare-panel-b"
+              onMapReady={setMapB}
+              onSurveyReady={(s) => setCameraFilterB(s?.cameraFilter || null)}
+              timeline={
+                <SurveyTimelineSlider
+                  surveys={sortedSurveysAsc}
+                  selectedId={surveyBId}
+                  onChange={(id, t) => handleCompareSurveyChange('B', id, t)}
+                  accent="#9d174d"
+                />
+              }
+            />
           </div>
         </div>
 
@@ -817,6 +814,7 @@ export default function MapPage() {
           plots={visiblePlots}
           focusBounds={selectedSurvey?.orthomosaicBounds || null}
           focusTarget={focusTarget}
+          onMapReady={setMapSingle}
         >
           <OrthomosaicLayer
             visible={layers.orthomosaic}
@@ -961,68 +959,122 @@ export default function MapPage() {
 }
 
 /**
- * SurveyAlertListCompact - small read-only alert table for a survey,
- * used inside the comparison view side-by-side cards.
+ * SurveyTimelineSlider - discrete, index-based time slider shared by the
+ * comparison panels. Same UI/logic as the single-mode slider: the thumb snaps
+ * to survey marks (min=0, max=surveys.length-1, step=1), ‹ Trước / › Sau
+ * arrows step one survey at a time, and only the selected survey's info line
+ * (code · started → ended, right-aligned) is shown below — no tick dots or
+ * static labels.
  */
-function SurveyAlertListCompact({ surveyId }) {
-  const [alerts, setAlerts] = useState([]);
-  const [loading, setLoading] = useState(Boolean(surveyId));
+function SurveyTimelineSlider({ surveys, selectedId, onChange, accent = '#15803d' }) {
+  const selectedIndex = surveys.findIndex((s) => s.id === selectedId);
+  const selected = selectedIndex >= 0 ? surveys[selectedIndex] : null;
 
-  useEffect(() => {
-    if (!surveyId || surveyId.startsWith('demo-')) {
-      setAlerts([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    alertService
-      .list({ surveyId, size: 50 })
-      .then((res) => {
-        setAlerts(res.items || []);
-        setLoading(false);
-      })
-      .catch(() => {
-        setAlerts([]);
-        setLoading(false);
-      });
-  }, [surveyId]);
+  const selectIndex = (index) => {
+    if (surveys.length === 0) return;
+    const clamped = Math.max(0, Math.min(index, surveys.length - 1));
+    const s = surveys[clamped];
+    if (!s) return;
+    const t = s.startedAt ? new Date(s.startedAt).getTime() : null;
+    onChange(s.id, t);
+  };
 
-  if (loading) return <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>Đang tải…</div>;
-  if (!surveyId)
-    return <div style={{ color: '#9ca3af', fontSize: '0.85rem' }}>Chưa chọn đợt khảo sát.</div>;
-  if (alerts.length === 0)
-    return <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>(không có cảnh báo)</div>;
+  const compact = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const date = d.toLocaleDateString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+    return `${time} ${date}`;
+  };
 
   return (
-    <table className="data-table compact-table" style={{ fontSize: '0.82rem' }}>
-      <thead>
-        <tr>
-          <th>Mã</th>
-          <th>Ô lưới</th>
-          <th>Chỉ số</th>
-          <th>Mức độ</th>
-          <th>Ưu tiên</th>
-        </tr>
-      </thead>
-      <tbody>
-        {alerts.map((alert) => {
-          const sev = (alert.severity || 'low').toLowerCase();
-          return (
-            <tr key={alert.id}>
-              <td>{alert.alertCode}</td>
-              <td>{alert.unitCode}</td>
-              <td>
-                {alert.indexName}:{' '}
-                {alert.observedValue != null ? Number(alert.observedValue).toFixed(3) : '—'}
-              </td>
-              <td>
-                <span className={`severity-badge ${sev}`}>{sev.toUpperCase()}</span>
-              </td>
-              <td>{alert.priorityScore != null ? Number(alert.priorityScore).toFixed(1) : '—'}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+      <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#374151' }}>
+        Thời gian khảo sát
+      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* Prev arrow (Trước) */}
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{
+            border: '1px solid #d1d5db',
+            background: '#ffffff',
+            color: '#374151',
+            borderRadius: 6,
+            padding: '2px 10px',
+            fontSize: '0.9rem',
+            lineHeight: 1.4,
+          }}
+          aria-label="Đợt khảo sát trước"
+          disabled={selectedIndex <= 0 || surveys.length <= 1}
+          onClick={() => selectIndex(selectedIndex - 1)}
+        >
+          ‹
+        </button>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(surveys.length - 1, 0)}
+            step={1}
+            value={selectedIndex >= 0 ? selectedIndex : 0}
+            disabled={surveys.length <= 1}
+            style={{ width: '100%', accentColor: accent, cursor: 'pointer' }}
+            onChange={(e) => selectIndex(Number(e.target.value))}
+          />
+          {/* Single info line: only the survey at the current thumb position,
+              aligned to the right end of the slider. */}
+          <div
+            style={{
+              marginTop: 2,
+              textAlign: 'right',
+              fontSize: '0.78rem',
+              color: '#374151',
+              lineHeight: 1.35,
+            }}
+          >
+            {selected ? (
+              <>
+                <strong style={{ color: accent }}>{selected.surveyCode}</strong>
+                {` · ${compact(selected.startedAt)}`}
+                {` → ${
+                  selected.endedAt ? compact(selected.endedAt) : 'Đang cập nhật'
+                }`}
+              </>
+            ) : (
+              '—'
+            )}
+          </div>
+        </div>
+
+        {/* Next arrow (Sau) */}
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{
+            border: '1px solid #d1d5db',
+            background: '#ffffff',
+            color: '#374151',
+            borderRadius: 6,
+            padding: '2px 10px',
+            fontSize: '0.9rem',
+            lineHeight: 1.4,
+          }}
+          aria-label="Đợt khảo sát sau"
+          disabled={selectedIndex >= surveys.length - 1 || surveys.length <= 1}
+          onClick={() => selectIndex(selectedIndex + 1)}
+        >
+          ›
+        </button>
+      </div>
+    </div>
   );
 }
+

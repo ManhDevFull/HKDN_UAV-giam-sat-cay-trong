@@ -119,8 +119,6 @@ export default function SurveysPage() {
     loadSurveys(filterPlotId, filterStatus);
   }, [filterPlotId, filterStatus]);
 
-  // Khi người dùng bấm "Xem trên bản đồ" từ bảng chỉ số theo ô lưới,
-  // điều hướng sang trang bản đồ và truyền tâm ô lưới để nhảy tới vị trí đó.
   useEffect(() => {
     if (!focusUnit) return;
     navigate(
@@ -911,8 +909,8 @@ export default function SurveysPage() {
                   <table className="data-table" style={{ width: '100%', marginBottom: 0, tableLayout: 'fixed', borderBottom: 'none', borderRadius: '10px 10px 0 0' }}>
                     <thead>
                       <tr>
-                        <th style={{ width: '11%' }}>Unit Code</th>
-                        <th style={{ width: '9%' }}>Chỉ số</th>
+                        <th style={{ width: '16%' }}>Unit Code</th>
+                        <th style={{ width: '8%' }}>Chỉ số</th>
                         <th style={{ width: '10%' }}>Mean</th>
                         <th style={{ width: '10%' }}>Median</th>
                         <th style={{ width: '9%' }}>Std</th>
@@ -938,8 +936,32 @@ export default function SurveysPage() {
                       const hasPos = iv.centerLat != null && iv.centerLon != null;
                       return (
                         <tr key={iv.id}>
-                          <td style={{ width: '11%' }}><code>{iv.unitCode}</code></td>
-                          <td style={{ width: '9%' }}>{iv.indexName}</td>
+                          <td style={{ width: '16%' }}>
+                            {(() => {
+                              const sep = (iv.unitCode || '').indexOf(':');
+                              if (sep === -1) {
+                                return (
+                                  <code style={{ overflowWrap: 'anywhere' }}>{iv.unitCode || '—'}</code>
+                                );
+                              }
+                              return (
+                                <code>
+                                  {iv.unitCode.slice(0, sep)}
+                                  <span
+                                    style={{
+                                      display: 'block',
+                                      fontSize: '0.75rem',
+                                      color: '#6b7280',
+                                      overflowWrap: 'anywhere',
+                                    }}
+                                  >
+                                    {iv.unitCode.slice(sep + 1)}
+                                  </span>
+                                </code>
+                              );
+                            })()}
+                          </td>
+                          <td style={{ width: '8%', whiteSpace: 'nowrap' }}>{iv.indexName}</td>
                           <td style={{ width: '10%' }}>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
                           <td style={{ width: '10%' }}>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
                           <td style={{ width: '9%' }}>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
