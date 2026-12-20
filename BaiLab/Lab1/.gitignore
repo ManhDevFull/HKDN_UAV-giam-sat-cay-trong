@@ -13,15 +13,18 @@ script.rar
 *.jpeg
 *.rar
 *.zip
+*.7z
 
 # Moi truong ao & cache Python
 script/.venv/
 .venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 # File tam Office & OS
 *.docx
 *.xlsx
+~$*
 Thumbs.db
 .DS_Store

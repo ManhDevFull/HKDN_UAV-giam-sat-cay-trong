@@ -1,0 +1,30 @@
+{
+  "lab": "Lab 6 (Bộ 4) — Phát hiện bất thường và kiểm chứng thực địa (Cây sài đất)",
+  "dataset_label": "Bộ 4 — Cây sài đất",
+  "lighting_condition": "Chụp ngoài trời nắng",
+  "reference_type": "tu-che",
+  "signal_type": "relative_signal",
+  "disclaimer": "AgriScan là hệ thống sàng lọc dựa trên tín hiệu tương đối, KHÔNG phải hệ thống chẩn đoán bệnh cây.",
+  "paths": {
+    "data_dir": "data/bo4",
+    "output_dir": "outputs/bo4"
+  },
+  "input_orthomosaic": "../Lab5/outputs4/odm/no_gcp/odm_orthophoto/odm_orthophoto.tif",
+  "detection": {
+    "grid_rows": 10,
+    "grid_cols": 10,
+    "min_valid_pixel_ratio": 0.25,
+    "z_threshold_medium": -1.0,
+    "z_threshold_high": -1.8,
+    "z_threshold_tuned": -1.4,
+    "tuning_rationale": "Quét ngưỡng mịn (bước 0,1σ) cho thấy 2 điểm tối ưu Pareto: (1) z = -1,0 đạt Youden J cao nhất (+0,528), Recall = 75,0%, FPR = 22,2%, F1 = 0,667 (khuyến nghị cho mục tiêu sàng lọc để không bỏ sót ô rìa khô A005); (2) z = -1,4 loại sạch báo động giả bảng GCP (FPR = 0,0%, Precision = 100%, Accuracy = 84,6%, F1 = 0,667) nhưng Recall giảm còn 50,0%.",
+    "non_alert_sample_size": 8,
+    "random_seed": 42,
+    "tune_thresholds": [-0.8, -1.0, -1.2, -1.3, -1.4, -1.5, -1.8, -2.0]
+  },
+  "ndvi_display": {
+    "vmin": -0.10,
+    "vmax": 0.50,
+    "cmap": "RdYlGn"
+  }
+}

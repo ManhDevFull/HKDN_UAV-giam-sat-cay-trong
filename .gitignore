@@ -119,7 +119,11 @@ Thumbs.db
 *.rar
 *.7z
 data2/
+data3/
+data4/
 outputs2/
+outputs3/
+outputs4/
 output_lan2/
 calibrated_tiff/
 odm/
@@ -128,7 +132,10 @@ Anh_lab3/
 Anh_Lab3_Lan2/
 Ảnh chụp lab2b 3 phiên/
 Ảnh chụp lab2b lần 2/
+Ảnh đối chiếu/
 ~$*.xlsx
 ~$*.docx
 *_moi.xlsx
 *_moi.docx
+# Báo cáo tuần nộp riêng qua Drive
+/reports/

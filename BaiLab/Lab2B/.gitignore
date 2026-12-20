@@ -3,9 +3,9 @@
 # Thu muc anh tho & file nen
 Ảnh chụp lab2b 3 phiên/
 Ảnh chụp lab2b lần 2/
-lab2b/data/raw/
-lab2b/data/jpg/
+lab2b/data/
 lab2b.zip
+script.zip
 *.RAW
 *.raw
 *.JPG
@@ -14,6 +14,7 @@ lab2b.zip
 *.jpeg
 *.zip
 *.rar
+*.7z
 
 # Moi truong ao, cache & log chay
 .venv/
@@ -26,5 +27,6 @@ lab2b/outputs/logs/
 # File tam Office & OS
 *.docx
 *.xlsx
+~$*
 Thumbs.db
 .DS_Store

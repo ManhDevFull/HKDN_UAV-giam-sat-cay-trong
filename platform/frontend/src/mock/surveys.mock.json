@@ -15,6 +15,21 @@
     "orthomosaicPath": null
   },
   {
+    "id": "demo-survey-003",
+    "demoLabel": "DEMO",
+    "plotId": "demo-plot-001",
+    "plotName": "Vườn Lúa ST25 - Khu A1 (DEMO)",
+    "surveyCode": "SRV-20261125-A1-DEMO",
+    "startedAt": "2026-11-25T07:30:00Z",
+    "endedAt": null,
+    "acquisitionMethod": "drone",
+    "operator": "Nguyễn Văn An",
+    "cameraModel": "DJI Mavic 3 Multispectral",
+    "cameraFilter": "RGB",
+    "processingStatus": "PENDING",
+    "orthomosaicPath": null
+  },
+  {
     "id": "demo-survey-002",
     "demoLabel": "DEMO",
     "plotId": "demo-plot-002",

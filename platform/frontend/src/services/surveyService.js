@@ -1,5 +1,4 @@
 import apiClient from './apiClient';
-import demoSurveys from '../mock/surveys.mock.json';
 
 function resolveApiOrigin() {
   const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
@@ -8,47 +7,27 @@ function resolveApiOrigin() {
 
 export const surveyService = {
   async list({ plotId = '', status = '', page = 0, size = 50 } = {}) {
-    try {
-      const response = await apiClient.get('/surveys', {
-        params: {
-          plotId: plotId || undefined,
-          status: status || undefined,
-          page,
-          size,
-        },
-      });
-      return {
-        items: response.data?.content || [],
-        total: response.data?.totalElements || 0,
-        isDemo: false,
-      };
-    } catch {
-      const filtered = demoSurveys.filter((s) => {
-        if (plotId && s.plotId !== plotId) return false;
-        if (status && s.processingStatus !== status) return false;
-        return true;
-      });
-      return {
-        items: filtered,
-        total: filtered.length,
-        isDemo: true,
-      };
-    }
+    const response = await apiClient.get('/surveys', {
+      params: {
+        plotId: plotId || undefined,
+        status: status || undefined,
+        page,
+        size,
+      },
+    });
+    return {
+      items: response.data?.content || [],
+      total: response.data?.totalElements || 0,
+      isDemo: false,
+    };
   },
 
   async listByPlot(plotId) {
-    try {
-      const response = await apiClient.get(`/plots/${plotId}/surveys`);
-      return {
-        items: response.data || [],
-        isDemo: false,
-      };
-    } catch {
-      return {
-        items: demoSurveys.filter((s) => !plotId || s.plotId === plotId),
-        isDemo: true,
-      };
-    }
+    const response = await apiClient.get(`/plots/${plotId}/surveys`);
+    return {
+      items: response.data || [],
+      isDemo: false,
+    };
   },
 
   async getById(surveyId) {
@@ -57,22 +36,14 @@ export const surveyService = {
   },
 
   async getResults(surveyId) {
-    try {
-      const response = await apiClient.get(`/surveys/${surveyId}/results`);
-      return response.data;
-    } catch {
-      return null;
-    }
+    const response = await apiClient.get(`/surveys/${surveyId}/results`);
+    return response.data;
   },
 
   async getAlertsGeoJson(surveyId) {
-    try {
-      const response = await apiClient.get(`/surveys/${surveyId}/files/alerts`);
-      const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
-      return data?.type === 'FeatureCollection' ? data : null;
-    } catch {
-      return null;
-    }
+    const response = await apiClient.get(`/surveys/${surveyId}/files/alerts`);
+    const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+    return data?.type === 'FeatureCollection' ? data : null;
   },
 
   async create(payload) {
@@ -96,6 +67,7 @@ export const surveyService = {
       'ndvi',
       'vegetationMask',
       'ndviPreview',
+      'orthoPreview',
       'grid',
       'statistics',
       'alerts',

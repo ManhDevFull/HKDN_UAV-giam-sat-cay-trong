@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS surveys (
                         CHECK (processing_status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')),
     metadata_path       TEXT,
     orthomosaic_path    TEXT,
+    ortho_preview_path  TEXT,
     ndvi_path           TEXT,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

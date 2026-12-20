@@ -49,6 +49,8 @@ def load_workflow_config(path: Path | None = None) -> dict:
         return value
 
     odm = config['mosaicking']
+    if 'enabled' in odm and type(odm['enabled']) is not bool:
+        raise ValueError('mosaicking.enabled must be true or false')
     number('mosaicking', 'max_concurrency', minimum=1, maximum=64, integer=True)
     number('mosaicking', 'memory_gb', minimum=2, maximum=2048)
     number('mosaicking', 'timeout_seconds', minimum=1, maximum=172800)
@@ -76,6 +78,10 @@ def load_workflow_config(path: Path | None = None) -> dict:
     number('anomaly', 'absolute_threshold', minimum=-1, maximum=1)
     if number('anomaly', 'spatial_z_threshold') >= 0:
         raise ValueError('anomaly.spatial_z_threshold must be negative')
+    if 'temporal_drop_threshold' in config['anomaly']:
+        number('anomaly', 'temporal_drop_threshold', minimum=0, maximum=2)
+    if 'temporal_drop_ratio_threshold' in config['anomaly']:
+        number('anomaly', 'temporal_drop_ratio_threshold', minimum=0, maximum=1)
     number('anomaly', 'min_valid_pixels', minimum=1, integer=True)
     number('anomaly', 'min_vegetation_fraction', minimum=0, maximum=1)
     number('anomaly', 'min_coverage_fraction', minimum=0, maximum=1)

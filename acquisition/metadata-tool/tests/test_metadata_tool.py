@@ -77,3 +77,15 @@ def test_cli_non_interactive_creates_json(tmp_path):
     loaded = json.loads(out_file.read_text(encoding="utf-8"))
     assert loaded["survey_id"] == "2026-12-16_plot-A_002"
     assert loaded["camera"]["bands"]["nir"] is None
+
+
+def test_exif_audit(tmp_path):
+    from PIL import Image
+    from exif_audit import audit
+    exif = Image.Exif()
+    exif[34665] = {36867: "2026:11:17 10:57:41", 33434: 0.008, 34855: 100}
+    Image.new("RGB", (4, 4)).save(tmp_path / "a.JPG", exif=exif)
+    row, = audit(tmp_path)
+    assert row["datetime_original"] == "2026-11-17T10:57:41"
+    assert row["iso"] == 100 and row["exposure_seconds"] == 0.008
+    assert row["issues"] == ["missing or suspicious GPS"]
