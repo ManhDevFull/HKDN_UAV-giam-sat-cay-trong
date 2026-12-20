@@ -257,6 +257,31 @@ export default function MapPage() {
     [surveys, timeExtent.min, timeExtent.max]
   );
 
+  // Discrete timeline (single mode): surveys ordered oldest → newest so the
+  // slider indexes exact survey marks instead of floating between timestamps.
+  const sortedSurveysAsc = useMemo(
+    () =>
+      [...surveys].sort(
+        (a, b) => new Date(a.startedAt || 0) - new Date(b.startedAt || 0)
+      ),
+    [surveys]
+  );
+
+  // Select a survey by index in the chronological list; keeps timeA in sync so
+  // the "So sánh hai đợt" hand-off and compare sliders start at the same survey.
+  const selectSingleSurvey = useCallback(
+    (index) => {
+      if (sortedSurveysAsc.length === 0) return;
+      const clamped = Math.max(0, Math.min(index, sortedSurveysAsc.length - 1));
+      const s = sortedSurveysAsc[clamped];
+      if (!s) return;
+      setSelectedSurveyId(s.id);
+      const t = s.startedAt ? new Date(s.startedAt).getTime() : null;
+      if (t != null) setTimeA(t);
+    },
+    [sortedSurveysAsc]
+  );
+
   // Default both compare sliders to the latest survey time on mount / plot change.
   // Runs only on mount / plot / survey-list change — NOT on every slider drag — so
   // dragging the single-mode timeline slider actually drives survey selection.
@@ -309,6 +334,28 @@ export default function MapPage() {
     },
     []
   );
+
+  // Compact "HH:mm dd/MM/yyyy" — dùng cho dòng thông tin dưới thanh trượt.
+  const fmtDateTimeCompact = useCallback(
+    (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const date = d.toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+      return `${time} ${date}`;
+    },
+    []
+  );
+
+  // Index of the currently selected survey in the chronological list; drives
+  // the discrete slider value (two-way sync with the Survey dropdown).
+  const selectedIndex = sortedSurveysAsc.findIndex((s) => s.id === selectedSurveyId);
+  const timelineSelected = selectedIndex >= 0 ? sortedSurveysAsc[selectedIndex] : null;
 
   const pushCompareUrl = useCallback(
     (aId, bId, tA, tB) => {
@@ -616,40 +663,127 @@ export default function MapPage() {
         </div>
       </div>
 
-      {/* Timeline slider on its own full-width row (single mode). */}
-      {timeExtent.min && timeExtent.max && surveys.length > 0 ? (
+      {/* Discrete timeline slider on its own full-width row (single mode).
+          The thumb snaps to survey marks (index-based), never floats in gaps. */}
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontWeight: 600, fontSize: '0.9rem', color: '#374151' }}>
               Thời gian khảo sát
             </span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <input
-                type="range"
-                min={timeExtent.min.getTime()}
-                max={timeExtent.max.getTime()}
-                step={86400000} // 1 day
-                value={timeA != null ? timeA : timeExtent.max.getTime()}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setTimeA(next);
-                  const s = surveyAtTime(next);
-                  if (s) setSelectedSurveyId(s.id);
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {/* Prev arrow (Trước) */}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  border: '1px solid #d1d5db',
+                  background: '#ffffff',
+                  color: '#374151',
+                  borderRadius: 6,
+                  padding: '2px 10px',
+                  fontSize: '0.9rem',
+                  lineHeight: 1.4,
                 }}
-              />
-              <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
-                <span>{fmtDateTime(new Date(timeExtent.min).toISOString())}</span>
-                <span>
-                  {selectedSurvey
-                    ? `${selectedSurvey.surveyCode} · ${fmtDate(selectedSurvey.startedAt)} → ${fmtDate(selectedSurvey.endedAt)}`
-                    : '—'}
-                </span>
-                <span>{fmtDateTime(new Date(timeExtent.max).toISOString())}</span>
+                aria-label="Đợt khảo sát trước"
+                disabled={selectedIndex <= 0 || sortedSurveysAsc.length <= 1}
+                onClick={() => selectSingleSurvey(selectedIndex - 1)}
+              >
+                ‹
+              </button>
+
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(sortedSurveysAsc.length - 1, 0)}
+                  step={1}
+                  value={selectedIndex >= 0 ? selectedIndex : 0}
+                  disabled={sortedSurveysAsc.length <= 1}
+                  style={{ width: '100%', accentColor: '#16a34a', cursor: 'pointer' }}
+                  onChange={(e) => selectSingleSurvey(Number(e.target.value))}
+                />
+                {/* Single info line: only the survey at the current thumb
+                    position, aligned to the right end of the slider. */}
+                <div
+                  style={{
+                    marginTop: 2,
+                    textAlign: 'right',
+                    fontSize: '0.78rem',
+                    color: '#374151',
+                    lineHeight: 1.35,
+                  }}
+                >
+                  {timelineSelected ? (
+                    <>
+                      <strong style={{ color: '#15803d' }}>
+                        {timelineSelected.surveyCode}
+                      </strong>
+                      {` · ${fmtDateTimeCompact(timelineSelected.startedAt)}`}
+                      {` → ${
+                        timelineSelected.endedAt
+                          ? fmtDateTimeCompact(timelineSelected.endedAt)
+                          : 'Đang cập nhật'
+                      }`}
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </div>
               </div>
+
+              {/* Next arrow (Sau) */}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  border: '1px solid #d1d5db',
+                  background: '#ffffff',
+                  color: '#374151',
+                  borderRadius: 6,
+                  padding: '2px 10px',
+                  fontSize: '0.9rem',
+                  lineHeight: 1.4,
+                }}
+                aria-label="Đợt khảo sát sau"
+                disabled={
+                  selectedIndex >= sortedSurveysAsc.length - 1 ||
+                  sortedSurveysAsc.length <= 1
+                }
+                onClick={() => selectSingleSurvey(selectedIndex + 1)}
+              >
+                ›
+              </button>
             </div>
+            {sortedSurveysAsc.length === 1 && (
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  color: '#6b7280',
+                  background: '#f3f4f6',
+                  border: '1px dashed #d1d5db',
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                }}
+              >
+                Plot này chỉ có 1 đợt khảo sát — không đủ dữ liệu để điều hướng theo thời gian.
+              </div>
+            )}
+            {sortedSurveysAsc.length === 0 && (
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  color: '#6b7280',
+                  background: '#f3f4f6',
+                  border: '1px dashed #d1d5db',
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                }}
+              >
+                Plot này chưa có đợt khảo sát nào.
+              </div>
+            )}
           </div>
         </div>
-      ) : null}
 
       {selectedSurvey && (
         <div className="survey-status-bar">
