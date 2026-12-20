@@ -21,7 +21,6 @@ import tempfile
 
 import numpy as np
 from PIL import Image
-from pyproj import Transformer
 import rasterio
 from rasterio.warp import transform_bounds
 

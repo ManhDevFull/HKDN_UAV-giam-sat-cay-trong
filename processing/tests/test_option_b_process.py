@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import numpy as np
-import pytest
 
 from agriscan.calibration.option_b import (
     apply_option_b_normalization,

@@ -6,7 +6,7 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC_DIR))
 
 from main import main as cli_main  # noqa: E402
-from metadata_generator import build_metadata, save_metadata  # noqa: E402
+from metadata_generator import build_metadata  # noqa: E402
 from validators import validate_metadata  # noqa: E402
 
 

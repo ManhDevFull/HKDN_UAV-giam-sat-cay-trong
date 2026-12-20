@@ -11,7 +11,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 from agriscan.mosaicking import odm_runner
-from agriscan.mosaicking.mosaic_quality import MosaicQualityError, assess_mosaic, check_reconstruction
+from agriscan.mosaicking.mosaic_quality import MosaicQualityError, assess_mosaic
 from agriscan.mosaicking.odm_runner import ODMError, run_odm
 
 
