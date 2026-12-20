@@ -1,0 +1,30 @@
+{
+  "lab": "Lab 6 (Bộ 3) — Phát hiện bất thường và kiểm chứng thực địa (Cây lá gai — chụp lại)",
+  "dataset_label": "Bộ 3 — Cây lá gai (chụp lại do Bộ 2 chưa đạt tỷ lệ ghép ảnh)",
+  "lighting_condition": "Chụp dưới tán của cây lớn (bóng râm)",
+  "reference_type": "tu-che",
+  "signal_type": "relative_signal",
+  "disclaimer": "AgriScan là hệ thống sàng lọc dựa trên tín hiệu tương đối, KHÔNG phải hệ thống chẩn đoán bệnh cây.",
+  "paths": {
+    "data_dir": "data/bo3",
+    "output_dir": "outputs/bo3"
+  },
+  "input_orthomosaic": "../Lab5/outputs3/odm/no_gcp/odm_orthophoto/odm_orthophoto.tif",
+  "detection": {
+    "grid_rows": 10,
+    "grid_cols": 10,
+    "min_valid_pixel_ratio": 0.25,
+    "z_threshold_medium": -1.0,
+    "z_threshold_high": -1.8,
+    "z_threshold_tuned": -1.3,
+    "tuning_rationale": "Quét ngưỡng mịn (bước 0,1σ) xác nhận z = -1,3 là điểm tối ưu toàn cục (Youden J = +0,464, F1 = 0,545 cao nhất): giữ nguyên Recall = 75,0% (TP=3, FN=1), loại sạch cả 3 báo động giả bảng GCP (FP giảm từ 7 xuống 4, FPR giảm từ 50,0% xuống 28,6%), độ chính xác tổng thể tăng từ 55,6% lên 72,2% và giảm 82,9% công kiểm tra.",
+    "non_alert_sample_size": 8,
+    "random_seed": 42,
+    "tune_thresholds": [-0.8, -1.0, -1.2, -1.3, -1.4, -1.5, -1.8, -2.0]
+  },
+  "ndvi_display": {
+    "vmin": -0.10,
+    "vmax": 0.50,
+    "cmap": "RdYlGn"
+  }
+}

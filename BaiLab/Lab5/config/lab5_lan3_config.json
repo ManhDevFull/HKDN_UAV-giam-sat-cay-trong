@@ -1,0 +1,54 @@
+{
+  "lab": "Lab 5 (Bộ 3 — Chụp lại cây lá gai dưới tán cây lớn do Bộ 2 chưa đạt) — Mini-survey và ghép ảnh Orthomosaic (Phương án B)",
+  "reference_type": "tu-che",
+  "paths": {
+    "data_dir": "data3",
+    "output_dir": "outputs3"
+  },
+  "camera": {
+    "model": "MAPIR Survey3W",
+    "filter": "RGN",
+    "bands_nm": {"red": 660, "green": 550, "nir": 850},
+    "width": 4000,
+    "height": 3000,
+    "focal_length_mm": 3.37,
+    "sensor_width_mm": 6.17,
+    "sensor_height_mm": 4.55,
+    "effective_white_level": 3947,
+    "saturation_dn": 3940,
+    "exposure_limit_frac": 0.80,
+    "raw_jpg_interval_s": 3.5
+  },
+  "survey_plan": {
+    "area_width_m": 10.0,
+    "area_length_m": 10.0,
+    "pole_height_m": 1.5,
+    "target_forward_overlap": 0.80,
+    "target_side_overlap": 0.75,
+    "gcp_count_target": 6
+  },
+  "white_panel_info": {
+    "id": "REF_WHITE_01",
+    "material": "Bìa foam (formex) trắng mặt giấy mờ (ưu tiên nâng cấp PTFE trắng mờ >= 3 mm)",
+    "thickness_mm": 4,
+    "dimensions_cm": "37 x 37",
+    "surface": "matte"
+  },
+  "calibration": {
+    "white_panel_roi": [1200, 700, 2400, 1900],
+    "dark_file": "2026_1219_123548_017.RAW",
+    "white_before_file": "2026_1219_123520_015.RAW",
+    "white_after_file": "2026_1219_124213_093.RAW",
+    "output_tiff_scale": 10000
+  },
+  "quality_targets": {
+    "min_odm_used_image_ratio": 0.90,
+    "max_white_clipped_frac": 0.001,
+    "max_white_over80_frac": 0.01
+  },
+  "ndvi_display": {
+    "vmin": -0.10,
+    "vmax": 0.60,
+    "cmap": "RdYlGn"
+  }
+}

@@ -1,0 +1,30 @@
+# Lab 4 — Không đẩy ảnh RAW/JPG/TIF, file nén và môi trường ảo lên Git
+
+# Thư mục ảnh thô & file nén
+data/
+outputs/
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.TIF
+*.tif
+*.TIFF
+*.tiff
+*.zip
+*.rar
+*.7z
+
+# Môi trường ảo & cache Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# File tạm Office & OS
+~$*
+Thumbs.db
+.DS_Store

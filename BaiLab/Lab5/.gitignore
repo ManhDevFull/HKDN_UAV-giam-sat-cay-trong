@@ -1,0 +1,44 @@
+# Lab 5 — Không đẩy ảnh RAW/JPG/TIFF nặng, dữ liệu tạm ODM, file nén và môi trường ảo lên Git
+
+# Toàn bộ thư mục ảnh thô & kết quả nặng của các bộ chụp
+data/
+data2/
+data3/
+data4/
+outputs/
+outputs2/
+outputs3/
+outputs4/
+calibrated_tiff/
+odm/
+
+# Định dạng ảnh đa phổ, raster, đám mây điểm & file nén
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+*.laz
+*.las
+*.obj
+*.ply
+*.zip
+*.rar
+*.7z
+
+# Môi trường ảo & cache Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# File tạm Office & OS
+~$*
+Thumbs.db
+.DS_Store
