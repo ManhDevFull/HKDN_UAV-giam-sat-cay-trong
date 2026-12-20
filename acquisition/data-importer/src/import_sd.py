@@ -15,6 +15,9 @@ from validate_survey import (
     has_calibration_file,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "processing/src"))
+from processing.images import pair_jpegs
+
 RAW_EXTENSIONS = {".raw", ".cr2", ".dng", ".nef", ".arw", ".tif", ".tiff"}
 JPG_EXTENSIONS = {".jpg", ".jpeg"}
 
@@ -31,7 +34,9 @@ def classify_image_type(path: Path) -> str | None:
 def _copy_and_verify(src: Path, dst: Path) -> tuple[str, int, bool]:
     dst.parent.mkdir(parents=True, exist_ok=True)
     src_hash = compute_sha256(src)
-    shutil.copy2(src, dst)
+    with src.open("rb") as source, dst.open("xb") as target:
+        shutil.copyfileobj(source, target)
+    shutil.copystat(src, dst)
     verified = verify_sha256(dst, src_hash)
     return src_hash, dst.stat().st_size, verified
 
@@ -48,15 +53,30 @@ def import_sd_card(
     if not source_dir.exists() or not source_dir.is_dir():
         raise FileNotFoundError(f"Source directory not found: {source_dir}")
 
+    if dest_dir.resolve().is_relative_to(source_dir.resolve()):
+        raise ValueError("Destination must be outside the SD source")
+    for path in (calibration_before, calibration_after):
+        if path is not None and not path.is_file():
+            raise FileNotFoundError(path)
     raw_dir = dest_dir / "raw"
     calib_dir = dest_dir / "calibration"
     gcp_dir = dest_dir / "gcp"
     logs_dir = dest_dir / "logs"
     for folder in (raw_dir, calib_dir, gcp_dir, logs_dir):
+        if folder.is_symlink() or folder.resolve().is_relative_to(source_dir.resolve()):
+            raise ValueError(f"Unsafe destination: {folder}")
         folder.mkdir(parents=True, exist_ok=True)
 
+    for log in ("image_manifest.csv", "import-report.json"):
+        if (logs_dir / log).exists():
+            raise FileExistsError(f"Existing import log: {log}. Choose a new survey folder.")
     manifest_rows: list[dict[str, str | int]] = []
     all_checksums_ok = True
+
+    candidates = sorted(p for p in source_dir.rglob("*") if p.is_file())
+    pairs, _, _ = pair_jpegs([p for p in candidates if classify_image_type(p) == "RAW"],
+                              [p for p in candidates if classify_image_type(p) == "JPG"])
+    raw_by_jpg = {jpg: raw for raw, jpg in pairs.items()}
 
     # 1. Handle explicit calibration files if provided
     explicit_calib_paths: set[Path] = set()
@@ -65,6 +85,14 @@ def import_sd_card(
         ("target_after", calibration_after),
     ):
         if calib_src is not None and calib_src.exists():
+            paired = pairs.get(calib_src)
+            if paired:
+                explicit_calib_paths.add(paired.resolve())
+                name = f"{target_prefix}{paired.suffix.upper()}"
+                digest, size, ok = _copy_and_verify(paired, calib_dir / name)
+                all_checksums_ok = all_checksums_ok and ok
+                manifest_rows.append(dict(original_name=paired.name, stored_name=f"calibration/{name}",
+                                          type="JPG", size_bytes=size, sha256=digest))
             explicit_calib_paths.add(calib_src.resolve())
             stored_name = f"{target_prefix}{calib_src.suffix.upper()}"
             dst_path = calib_dir / stored_name
@@ -88,7 +116,6 @@ def import_sd_card(
     raw_count = 0
     jpg_count = 0
 
-    candidates = sorted(p for p in source_dir.rglob("*") if p.is_file())
     for src_path in candidates:
         if src_path.resolve() in explicit_calib_paths:
             continue
@@ -97,17 +124,19 @@ def import_sd_card(
         if img_type is None:
             continue
 
-        stem_lower = src_path.stem.lower()
+        capture = raw_by_jpg.get(src_path, src_path)
+        stem_lower = capture.stem.lower()
+        capture_key = str(capture.relative_to(source_dir).with_suffix(""))
         # Auto-detect calibration files named target_before.* or target_after.*
-        if stem_lower in {"target_before", "target_after"}:
+        if stem_lower in {"target_before", "target_after", "dark"}:
             stored_name = f"{stem_lower}{src_path.suffix.upper()}"
             dst_path = calib_dir / stored_name
             manifest_stored = f"calibration/{stored_name}"
         else:
-            if stem_lower not in stem_to_index:
-                stem_to_index[stem_lower] = next_index
+            if capture_key not in stem_to_index:
+                stem_to_index[capture_key] = next_index
                 next_index += 1
-            seq_idx = stem_to_index[stem_lower]
+            seq_idx = stem_to_index[capture_key]
             stored_name = build_stored_name(
                 src_path, seq_idx, keep_original=keep_original_names
             )
@@ -115,10 +144,10 @@ def import_sd_card(
             manifest_stored = stored_name
 
             if img_type == "RAW":
-                raw_stems.add(src_path.stem)
+                raw_stems.add(capture_key)
                 raw_count += 1
             else:
-                jpg_stems.add(src_path.stem)
+                jpg_stems.add(capture_key)
                 jpg_count += 1
 
         sha256, size_bytes, ok = _copy_and_verify(src_path, dst_path)
@@ -133,9 +162,17 @@ def import_sd_card(
             }
         )
 
+    seen = {}
+    duplicates = []
+    for row in manifest_rows:
+        digest = row["sha256"]
+        if digest in seen:
+            duplicates.append([seen[digest], row["stored_name"]])
+        seen[digest] = row["stored_name"]
+
     # 3. Write image_manifest.csv
     manifest_path = logs_dir / "image_manifest.csv"
-    with manifest_path.open("w", newline="", encoding="utf-8") as f:
+    with manifest_path.open("x", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f,
             fieldnames=["original_name", "stored_name", "type", "size_bytes", "sha256"],
@@ -159,11 +196,12 @@ def import_sd_card(
         checksum_verified=all_checksums_ok,
     )
 
+    report["duplicates"] = duplicates
+    if duplicates:
+        report["import_status"] = "needs_review"
     report_path = logs_dir / "import-report.json"
-    report_path.write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    with report_path.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, ensure_ascii=False)
     return report
 
 

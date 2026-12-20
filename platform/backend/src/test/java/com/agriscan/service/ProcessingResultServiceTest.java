@@ -189,6 +189,7 @@ class ProcessingResultServiceTest {
                 new MockMultipartFile("ndvi", "ndvi.tif", "image/tiff", validTiffBytes()),
                 null,
                 new MockMultipartFile("ndviPreview", "ndvi_preview.png", "image/png", validPngBytes()),
+                null,
                 new MockMultipartFile("grid", "grid.geojson", "application/geo+json", gridJson.getBytes(StandardCharsets.UTF_8)),
                 new MockMultipartFile("statistics", "statistics.json", "application/json", statsJson.getBytes(StandardCharsets.UTF_8)),
                 new MockMultipartFile("alerts", "alerts.geojson", "application/geo+json", alertsJson.getBytes(StandardCharsets.UTF_8)),
@@ -223,6 +224,7 @@ class ProcessingResultServiceTest {
 
         ProcessingResultService.UploadPayload payload = new ProcessingResultService.UploadPayload(
                 null, null, null, null, null,
+                null,
                 new MockMultipartFile("statistics", "statistics.csv", "text/csv", invalidCsv.getBytes(StandardCharsets.UTF_8)),
                 null, null, false
         );
@@ -239,7 +241,7 @@ class ProcessingResultServiceTest {
         when(surveyRepository.findWithPlotById(survey.getId())).thenReturn(Optional.of(survey));
 
         ProcessingResultService.UploadPayload payload = new ProcessingResultService.UploadPayload(
-                null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null,
                 new MockMultipartFile("processingReport", "summary.json", "application/json", "{\"status\":\"completed\"}".getBytes(StandardCharsets.UTF_8)),
                 false
         );
@@ -253,7 +255,7 @@ class ProcessingResultServiceTest {
         when(surveyRepository.findWithPlotById(survey.getId())).thenReturn(Optional.of(survey));
 
         ProcessingResultService.UploadPayload emptyPayload = new ProcessingResultService.UploadPayload(
-                null, null, null, null, null, null, null, null, false
+                null, null, null, null, null, null, null, null, null, false
         );
 
         assertThatThrownBy(() -> service.importProcessingResults(survey.getId(), emptyPayload))
@@ -323,6 +325,7 @@ class ProcessingResultServiceTest {
 
         ProcessingResultService.UploadPayload payload = new ProcessingResultService.UploadPayload(
                 null, null, null, null,
+                null,
                 new MockMultipartFile("grid", "grid.geojson", "application/geo+json", gridJson.getBytes(StandardCharsets.UTF_8)),
                 null,
                 new MockMultipartFile("alerts", "alerts.geojson", "application/geo+json", alertsJson.getBytes(StandardCharsets.UTF_8)),

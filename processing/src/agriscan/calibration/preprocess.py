@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 import tifffile
 
+from agriscan.calibration.panel import check_capture, reference
 from agriscan.io.raw_reader import read_raw
 from processing.images import pair_jpegs, read_jpeg_metadata
 from processing.radiometry import RelativeCorrector, load_settings
@@ -80,6 +81,16 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
     pairs, _, reasons = pair_jpegs(raws, jpegs, max_delta_seconds=settings['max_jpeg_delta_seconds'])
     image_dir = output_dir / 'images'
     image_dir.mkdir(parents=True)
+    qc = {"status": "SKIPPED", "reason": "No calibration_target supplied to standalone preprocessing"}
+    offsets, gain, signature = {}, {}, None
+    if metadata.get("calibration_target") or config.get("require_reference"):
+        qc = {"status": "FAIL", "method": "option_b"}
+        try:
+            offsets, gain, signature = reference(survey_dir, metadata, corrector, qc)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            qc["reason"] = str(exc)
+            (output_dir / "preprocessing.json").write_text(json.dumps({"reference_qc": qc}, indent=2))
+            raise ValueError(f"Reference QC FAIL: {exc}") from exc
     records, positions, rejected = [], {}, []
     capture_days = set()
     scale = config.get('mosaicking', {}).get('common_scale', 16384)
@@ -89,7 +100,7 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
         if pattern != 'RGGB':
             raise ValueError(f'{path.name}: unverified Bayer pattern')
         channels = split_bayer_channels(mosaic, pattern)
-        planes = {name: np.maximum(plane.astype(np.float32) - settings['raw_black_level'], 0) for name, plane in channels.items()}
+        planes = {name: np.maximum(plane.astype(np.float32) - offsets.get(name, settings['raw_black_level']), 0) for name, plane in channels.items()}
         for name, plane in channels.items():
             planes[name][plane >= info['white_level']] = np.nan
         capture = read_jpeg_metadata(pairs[path]) if path in pairs else {}
@@ -97,9 +108,15 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
             raise ValueError(f'{path.name}: paired JPG model conflicts with Survey3W RGN')
         if capture and (capture['width'], capture['height']) != (mosaic.shape[1], mosaic.shape[0]):
             raise ValueError(f'{path.name}: paired JPG and RAW dimensions do not match')
+        if signature:
+            check_capture(capture, signature, mosaic.shape)
         native = dict(info, decoder='mapir-survey3-packed12', pattern=pattern,
-                      black_level_source='workflow settings', vignetting_corrected=False, warnings=[])
+                      black_level_source='dark' if signature else 'workflow settings', vignetting_corrected=False, warnings=[])
         planes, correction = corrector.apply(planes, native, capture)
+        if signature:
+            if not all(correction["correction"][k] for k in ("exposure_normalized", "factory_flat_applied")):
+                raise ValueError(f"{path.name}: missing lens or exposure correction")
+            planes = {k: v * gain[k] for k, v in planes.items()}
         record = {'source': path.relative_to(survey_dir).as_posix(), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                   'jpeg_association': reasons[path], 'correction': correction['correction'],
                   'quality': correction['quality'], 'warnings': correction['warnings']}
@@ -107,10 +124,9 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
         if any(flag in correction['quality']['flags'] for flag in ('low_signal', 'no_valid_pixels')):
             rejected.append(dict(record, reason='unusable_signal', quality_flags=correction['quality']['flags']))
             continue
-        # [TEMP NO-MOSAIC] Allow images without GPS when mosaicking is disabled
-        # if position is None:
-        #     rejected.append(dict(record, reason='missing_valid_GPS'))
-        #     continue
+        if config.get("mosaicking", {}).get("enabled", True) and position is None:
+            rejected.append(dict(record, reason='missing_valid_GPS'))
+            continue
         stack = np.stack([planes['R'], (planes['G1'] + planes['G2']) / 2, planes['B']], axis=-1)
         valid = np.isfinite(stack).all(axis=-1)
         record['joint_valid_fraction'] = float(np.count_nonzero(valid) / valid.size)
@@ -124,9 +140,8 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
             rejected.append(dict(record, reason='common_scale_overflow; lower mosaicking.common_scale'))
             continue
         capture_day = _capture_day(path, capture)
-        # [TEMP NO-MOSAIC] Allow multiple capture days when mosaicking is disabled
-        # if capture_day is not None and capture_days and capture_day not in capture_days:
-        #     raise ValueError('Usable RAW images span multiple capture days; split them into separate surveys before mosaicking')
+        if capture_day is not None and capture_days and capture_day not in capture_days:
+            raise ValueError('Usable RAW images span multiple capture days; split them into separate surveys before mosaicking')
         if capture_day is not None:
             capture_days.add(capture_day)
         record['capture_day'] = capture_day
@@ -146,7 +161,7 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
         record['status'] = 'prepared'
         records.append(record)
         print(f'Prepare RAW {number}/{len(raws)}: {path.name}', flush=True)
-    report = {'raw_count': len(raws), 'prepared_count': len(records), 'rejected_count': len(rejected),
+    report = {'reference_qc': qc, 'raw_count': len(raws), 'prepared_count': len(records), 'rejected_count': len(rejected),
               'records': records, 'rejected': rejected, 'scale': scale,
               'units': 'relative_signal', 'settings': settings,
               'analysis_eligibility': {'absolute_reflectance': False, 'cross_survey_comparison': False},
@@ -155,10 +170,9 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
               'warnings': [] if records and all(record['capture_day'] is not None for record in records) else ['Capture day is missing for some usable images; survey/flight consistency needs verification from Group A'],
               'position_source': 'paired JPG EXIF GPS; no positions invented'}
     (output_dir / 'preprocessing.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
-    # [TEMP NO-MOSAIC] Do not require >= 3 geotagged images for ODM when mosaicking is disabled
-    # minimum = config.get('mosaicking', {}).get('min_images', 3)
-    # if len(records) < minimum:
-    #     raise ValueError(f'Only {len(records)} usable geotagged RAW images; ODM needs at least {minimum}. See preprocessing report.')
+    minimum = config.get('mosaicking', {}).get('min_images', 3)
+    if config.get("mosaicking", {}).get("enabled", True) and len(records) < minimum:
+        raise ValueError(f'Only {len(records)} usable geotagged RAW images; ODM needs at least {minimum}. See preprocessing report.')
     if not records:
         raise ValueError('No usable RAW images prepared. See preprocessing report.')
     return {'image_dir': image_dir, 'positions': positions, 'report': report}

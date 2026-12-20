@@ -20,8 +20,10 @@ from shapely import transform as coordinate_transform
 from shapely.geometry import Polygon, box, mapping, shape
 from shapely.ops import unary_union
 
+from agriscan.indices.gndvi import GNDVI_NODATA, calculate_gndvi
 from agriscan.indices.masking import MASK_NODATA, as_mask_raster, build_masks
 from agriscan.indices.ndvi import NDVI_NODATA, calculate_ndvi
+from agriscan.indices.savi import SAVI_NODATA, calculate_savi
 from agriscan.io.raster_io import output_profile
 
 
@@ -112,12 +114,36 @@ def _summarize(values: np.ndarray) -> dict[str, float | None]:
 
 
 def _preview(ndvi_path: Path, vegetation_path: Path, target: Path) -> None:
+    """Render an agricultural Red-Yellow-Green NDVI preview PNG with colorbar legend (M4.6)."""
     with rasterio.open(ndvi_path) as source, rasterio.open(vegetation_path) as mask:
         scale = min(1.0, 1200 / max(source.width, source.height))
         height, width = max(1, round(source.height * scale)), max(1, round(source.width * scale))
-        values = source.read(1, out_shape=(height, width), resampling=Resampling.nearest)
+        values = source.read(1, out_shape=(height, width), resampling=Resampling.nearest).astype(np.float32)
         vegetation = mask.read(1, out_shape=(height, width), resampling=Resampling.nearest) == 1
+
     # A visual NDVI product only; this PNG never re-enters quantitative analysis.
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        display = np.where(vegetation & np.isfinite(values) & (values != NDVI_NODATA), values, np.nan)
+        cmap = plt.get_cmap("RdYlGn").with_extremes(bad=(0.15, 0.15, 0.15, 0.0))
+
+        fig, ax = plt.subplots(figsize=(8, 6), dpi=150)
+        im = ax.imshow(display, cmap=cmap, vmin=-0.2, vmax=1.0, interpolation="nearest")
+        ax.set_title("NDVI Vegetation Map (Screening Preview)")
+        ax.set_axis_off()
+        cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        cbar.set_label("NDVI (-0.2: Soil/Weak  →  0.4: Stress  →  0.8+: Healthy)")
+        fig.tight_layout()
+        fig.savefig(target, dpi=150, transparent=False)
+        plt.close(fig)
+        return
+    except ImportError:
+        pass
+
     position = np.clip((values + 1) / 2, 0, 1)
     colors = np.empty((height, width, 4), dtype=np.uint8)
     stops = np.array([0, .5, .65, .8, 1])
@@ -148,6 +174,10 @@ def analyze_mosaic(
     index_config = config.get("indices", config)
     grid_config = config.get("grid", {})
     red_band, nir_band = int(index_config.get("red_band", 1)), int(index_config.get("nir_band", 3))
+    green_band = int(index_config.get("green_band", 2))
+    export_gndvi = bool(index_config.get("export_gndvi", False))
+    export_savi = bool(index_config.get("export_savi", False))
+    savi_soil_factor = float(index_config.get("savi_soil_factor", 0.5))
     vegetation_threshold = float(index_config.get("vegetation_threshold", .2))
     brightness_min = float(index_config.get("brightness_min", .03))
     reflectance_scale = float(index_config.get("reflectance_scale", 1.0))
@@ -165,6 +195,10 @@ def analyze_mosaic(
         "bare_soil_mask": "bare_soil_mask.tif", "grid_id": "grid_id.tif", "grid_geojson": "grid.geojson",
         "statistics_csv": "statistics.csv", "statistics_json": "statistics.json", "preview": "ndvi_preview.png",
     }.items()}
+    if export_gndvi:
+        paths["gndvi"] = output_dir / "gndvi.tif"
+    if export_savi:
+        paths["savi"] = output_dir / "savi.tif"
     if input_path.resolve() in [path.resolve() for path in paths.values()]:
         raise ValueError("Input mosaic cannot be overwritten by analysis output")
     with rasterio.open(input_path) as source:
@@ -189,6 +223,10 @@ def analyze_mosaic(
                 "ndvi": stack.enter_context(rasterio.open(paths["ndvi"], "w", **output_profile(source, dtype="float32", nodata=NDVI_NODATA))),
                 "grid_id": stack.enter_context(rasterio.open(paths["grid_id"], "w", **output_profile(source, dtype="uint32", nodata=0))),
             }
+            if export_gndvi:
+                outputs["gndvi"] = stack.enter_context(rasterio.open(paths["gndvi"], "w", **output_profile(source, dtype="float32", nodata=GNDVI_NODATA)))
+            if export_savi:
+                outputs["savi"] = stack.enter_context(rasterio.open(paths["savi"], "w", **output_profile(source, dtype="float32", nodata=SAVI_NODATA)))
             for key in ("vegetation_mask", "shadow_mask", "bare_soil_mask"):
                 outputs[key] = stack.enter_context(rasterio.open(paths[key], "w", **output_profile(source, dtype="uint8", nodata=MASK_NODATA)))
             for key, output in outputs.items():
@@ -206,6 +244,16 @@ def analyze_mosaic(
                 masks = build_masks(red, nir, ndvi, valid_mask=valid, vegetation_threshold=vegetation_threshold,
                                     brightness_min=brightness_min, reflectance_scale=reflectance_scale)
                 outputs["ndvi"].write(ndvi, 1, window=window)
+                if export_gndvi:
+                    green = source.read(green_band, window=window, masked=True)
+                    valid_g = inside & ~np.ma.getmaskarray(green) & ~np.ma.getmaskarray(nir)
+                    outputs["gndvi"].write(calculate_gndvi(green, nir, valid_mask=valid_g), 1, window=window)
+                if export_savi:
+                    outputs["savi"].write(
+                        calculate_savi(red, nir, soil_factor=savi_soil_factor, valid_mask=valid),
+                        1,
+                        window=window,
+                    )
                 for key, mask in (("vegetation_mask", "vegetation"), ("shadow_mask", "shadow"), ("bare_soil_mask", "bare_soil")):
                     outputs[key].write(as_mask_raster(masks[mask], masks["valid"]), 1, window=window)
                 for count_name, mask_name in (("valid_pixel_count", "valid"), ("vegetation_pixel_count", "vegetation"),

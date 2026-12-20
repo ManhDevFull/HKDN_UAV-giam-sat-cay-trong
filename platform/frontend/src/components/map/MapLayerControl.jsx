@@ -5,9 +5,10 @@ export default function MapLayerControl({
   onOpacityChange,
   orthomosaicStatus = 'DEMO',
   alertsStatus = 'DEMO',
+  horizontal = false,
 }) {
   return (
-    <div className="layer-control-card">
+    <div className={`layer-control-card ${horizontal ? 'horizontal' : ''}`}>
       <h4>Lớp bản đồ (Layers)</h4>
 
       <label className="layer-toggle">
@@ -28,8 +29,8 @@ export default function MapLayerControl({
           />
           <span>
             Lớp ảnh Orthomosaic{' '}
-            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : 'demo'}`}>
-              {orthomosaicStatus}
+            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : orthomosaicStatus === 'PREVIEW' ? 'preview' : 'demo'}`}>
+              {orthomosaicStatus === 'LIVE' ? 'LIVE' : orthomosaicStatus === 'PREVIEW' ? 'XEM TRƯỚC' : 'DEMO'}
             </span>
           </span>
         </label>

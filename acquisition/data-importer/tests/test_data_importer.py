@@ -66,3 +66,29 @@ def test_import_sd_missing_pair_and_calibration_needs_review(tmp_path):
     assert report["missing_jpg"] == ["DSC_0001"]
     assert report["calibration_before_exists"] is False
     assert report["calibration_after_exists"] is False
+
+
+def test_duplicates_and_overwrite(tmp_path):
+    import pytest
+    sd = tmp_path / "sd"
+    sd.mkdir()
+    for name in ("a.RAW", "b.RAW"):
+        (sd / name).write_bytes(b"duplicate")
+    args = dict(source_dir=sd, dest_dir=tmp_path / "survey", survey_id="s")
+    report = import_sd_card(**args)
+    assert report["duplicates"] and report["import_status"] == "needs_review"
+    with pytest.raises(FileExistsError):
+        import_sd_card(**args)
+    with pytest.raises(ValueError):
+        import_sd_card(source_dir=sd, dest_dir=sd / "bad", survey_id="s")
+
+
+def test_survey3_sequential_pair(tmp_path):
+    from PIL import Image
+    sd = tmp_path / "sd"
+    sd.mkdir()
+    (sd / "2026_1124_132746_013.RAW").write_bytes(b"test")
+    Image.new("RGB", (4,4)).save(sd / "2026_1124_132747_014.JPG")
+    report = import_sd_card(source_dir=sd, dest_dir=tmp_path / "survey", survey_id="s")
+    assert not report["missing_jpg"] and not report["missing_raw"]
+    assert (tmp_path / "survey/raw/IMG_0001.JPG").exists()

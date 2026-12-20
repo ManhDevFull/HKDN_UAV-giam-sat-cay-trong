@@ -11,6 +11,8 @@ public record IndexValueSummaryResponse(
         Double stdValue,
         Double minValue,
         Double maxValue,
-        Integer pixelCount
+        Integer pixelCount,
+        Double centerLat,
+        Double centerLon
 ) {
 }

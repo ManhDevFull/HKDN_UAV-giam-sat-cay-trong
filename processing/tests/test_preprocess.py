@@ -194,3 +194,56 @@ def test_gps_round_trip_sign_altitude_and_malformed_tags(tmp_path):
     path.write_bytes(b"corrupt jpeg")
     assert preprocess._gps(path) is None
     assert preprocess._gps(tmp_path / "missing.JPG") is None
+
+
+def panel_survey(generated_survey, monkeypatch):
+    from agriscan.calibration import panel
+    source, arrays, metadata, config = generated_survey
+    monkeypatch.setattr(panel, "read_raw", preprocess.read_raw)
+    folder = source / "calibration"
+    folder.mkdir()
+    for key, level in (("dark", 8), ("before", 808)):
+        path = folder / f"{key}.RAW"
+        path.write_bytes(key.encode())
+        arrays[path] = np.full((4, 4), level, dtype=np.uint16)
+        write_jpeg(path.with_suffix(".JPG"), timestamp="2026:11:17 10:45:00")
+    for path in (source / "raw").glob("*.JPG"):
+        write_jpeg(path, timestamp="2026:11:17 10:50:00")
+    metadata["calibration_target"] = dict(dark="calibration/dark.RAW", before="calibration/before.RAW",
+                                          white_roi=[0, 0, 4, 4])
+    return source, arrays, metadata, config
+
+
+def test_dark_panel_ratio(generated_survey, monkeypatch, tmp_path):
+    source, _, metadata, config = panel_survey(generated_survey, monkeypatch)
+    result = preprocess.prepare_images(source, tmp_path / "out", metadata, config)
+    assert result["report"]["reference_qc"]["status"] == "PASS"
+    out = tifffile.imread(result["image_dir"] / "frame_00002.tif")
+    np.testing.assert_allclose(out[0, 0] / 4095, [208/800, 408/800, 1608/800], atol=1/4095)
+
+
+@pytest.mark.parametrize("case", ["missing", "burn", "bad_roi", "dark", "ocn", "shutter"])
+def test_reference_failures(case, generated_survey, monkeypatch, tmp_path):
+    source, arrays, metadata, config = panel_survey(generated_survey, monkeypatch)
+    folder = source / "calibration"
+    if case == "missing":
+        (folder / "dark.RAW").unlink()
+    elif case == "burn":
+        arrays[folder / "before.RAW"][0, 1] = 3276
+    elif case == "bad_roi":
+        metadata["calibration_target"]["white_roi"][0] = -1
+    elif case == "dark":
+        arrays[folder / "dark.RAW"][:] = 900
+    else:
+        write_jpeg(folder / "before.JPG", model="Survey3W_OCN" if case == "ocn" else "Survey3W_RGN",
+                   exposure=.004, timestamp="2026:11:17 10:45:00")
+    with pytest.raises(ValueError, match="Reference QC FAIL"):
+        preprocess.prepare_images(source, tmp_path / "out", metadata, config)
+    assert json.loads((tmp_path / "out/preprocessing.json").read_text())["reference_qc"]["reason"]
+
+
+def test_native_green_qc():
+    from agriscan.calibration.panel import exposure_qc
+    a = np.array([[10, 3276], [4095, 100]])
+    green = exposure_qc(a, dict(cfa_pattern="RGGB", white_level=4095), [0,0,2,2])[1]
+    assert green["ge80_ratio"] == 1 and green["saturated_ratio"] == .5

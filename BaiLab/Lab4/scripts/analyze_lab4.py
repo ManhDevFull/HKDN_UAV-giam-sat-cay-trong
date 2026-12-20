@@ -100,6 +100,13 @@ def analyze(input_csv: Path, output_dir: Path) -> None:
         date_format="%Y-%m-%d",
     )
 
+    by_session = saturation.groupby(["date", "session"], as_index=False).agg(
+        images=("image", "nunique"), max_over80_pct=("white_over80_max_percent", "max")
+    )
+    by_session.to_csv(output_dir / "white_qc_by_session.csv", index=False)
+    if data[["image", "session"]].isna().any().any() or saturation["white_over80_max_percent"].gt(0).any():
+        raise ValueError("Thiếu phiên/ảnh hoặc tấm trắng có DN ≥80%. Xem white_saturation_by_image.csv.")
+
     # Chuẩn hóa tín hiệu cây theo tấm trắng sau khi trừ mức tối.
     red_reference = data["white_red_mean"] - data["dark_red_mean"]
     nir_reference = data["white_nir_mean"] - data["dark_nir_mean"]
@@ -175,6 +182,8 @@ def analyze(input_csv: Path, output_dir: Path) -> None:
             f"Không có NDVI hợp lệ cho nhóm: {', '.join(sorted(missing_groups))}"
         )
 
+    if wide[[GROUP_A, GROUP_B]].isna().any().any() or len(wide) != data["date"].nunique():
+        raise ValueError("Thiếu nhóm có NDVI hợp lệ theo ngày. Không nội suy.")
     difference = (wide[GROUP_A] - wide[GROUP_B]).rename(
         "ndvi_difference_A_minus_B"
     )

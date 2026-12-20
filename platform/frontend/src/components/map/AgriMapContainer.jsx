@@ -69,9 +69,20 @@ export default function AgriMapContainer({
   center = [10.8512, 106.7704],
   zoom = 16,
   children,
+  onMapReady,
 }) {
   const [baseMap, setBaseMap] = useState('satellite');
   const activeLayer = BASE_MAPS[baseMap];
+
+  // Emit the Leaflet map instance to the parent once it's ready so the parent
+  // can wire up cross-map sync (pan/zoom) in compare mode.
+  function MapReadyEmitter() {
+    const map = useMap();
+    useEffect(() => {
+      if (onMapReady) onMapReady(map);
+    }, [map, onMapReady]);
+    return null;
+  }
 
   return (
     <div className="map-wrapper">
@@ -97,6 +108,7 @@ export default function AgriMapContainer({
           maxZoom={22}
         />
         <FitBoundsController plots={plots} focusBounds={focusBounds} focusTarget={focusTarget} />
+        <MapReadyEmitter />
         {children}
       </MapContainer>
     </div>

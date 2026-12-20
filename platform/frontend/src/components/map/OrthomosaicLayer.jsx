@@ -77,25 +77,27 @@ function isBrowserImagePath(rawUrl) {
 /**
  * Resolves how the orthomosaic should be rendered:
  * 1. XYZ TileLayer if URL contains {z}/{x}/{y}
- * 2. ImageOverlay if a browser-renderable HTTP/API image URL (or ndviPreviewUrl) is available
- * 3. Fallback DEMO ImageOverlay fitted to the selected plot boundary
+ * 2. ImageOverlay if a browser-renderable HTTP/API image URL is available
+ *    Priority: orthoPreviewUrl > orthomosaicUrl > ndviPreviewUrl
+ * 3. Fallback DEMO ImageOverlay fitted to the selected plot boundary (if bounds known)
+ * 4. null when nothing can be rendered at all (no source, no bounds)
  */
 export function resolveOrthomosaicSource(survey, plot) {
   const candidates = [
-    survey?.orthomosaicUrl,
-    survey?.orthomosaicPath,
-    survey?.ndviPreviewUrl,
-  ].filter(Boolean);
+    { url: survey?.orthoPreviewUrl, preview: true },
+    { url: survey?.orthomosaicUrl, preview: false },
+    { url: survey?.ndviPreviewUrl, preview: false },
+  ].filter((c) => c.url);
 
-  for (const rawUrl of candidates) {
-    if (rawUrl.includes('{z}') && rawUrl.includes('{x}') && rawUrl.includes('{y}')) {
-      return { mode: 'tiles', url: rawUrl, isDemo: false };
+  for (const { url, preview } of candidates) {
+    if (url.includes('{z}') && url.includes('{x}') && url.includes('{y}')) {
+      return { mode: 'tiles', url, isDemo: false, preview };
     }
-    if (isBrowserImagePath(rawUrl)) {
-      const fullUrl = rawUrl.startsWith('/') ? `${resolveApiBaseOrigin()}${rawUrl}` : rawUrl;
+    if (isBrowserImagePath(url)) {
+      const fullUrl = url.startsWith('/') ? `${resolveApiBaseOrigin()}${url}` : url;
       const bounds = survey?.orthomosaicBounds || getBoundsFromPlot(plot);
       if (bounds) {
-        return { mode: 'image', url: fullUrl, bounds, isDemo: Boolean(survey?.demoLabel) };
+        return { mode: 'image', url: fullUrl, bounds, isDemo: Boolean(survey?.demoLabel), preview };
       }
     }
   }
@@ -107,6 +109,7 @@ export function resolveOrthomosaicSource(survey, plot) {
       url: null,
       bounds: fallbackBounds,
       isDemo: true,
+      preview: false,
     };
   }
 
@@ -118,9 +121,13 @@ export default function OrthomosaicLayer({
   survey = null,
   plot = null,
   opacity = 0.85,
+  processingStatus = null,
 }) {
   const demoImageUrl = useMemo(() => createDemoOrthomosaicDataUrl(), []);
   const source = useMemo(() => resolveOrthomosaicSource(survey, plot), [survey, plot]);
+
+  // NDVI/orthomosaic layer is only rendered once the survey processing is done.
+  if (processingStatus && processingStatus !== 'COMPLETED') return null;
 
   if (!visible || !source) return null;
 
