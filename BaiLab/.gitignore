@@ -18,7 +18,8 @@
 *.TIFF
 *.tiff
 *.md
-!/README.md
+!**/README.md
+Ảnh đối chiếu/
 
 # --- File nen dung luong lon ---
 *.rar

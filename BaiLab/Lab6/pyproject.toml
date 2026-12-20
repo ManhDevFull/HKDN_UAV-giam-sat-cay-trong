@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lab6-agriscan"
+version = "1.0.0"
+description = "Lab 6 — Phát hiện bất thường tương đối và kiểm chứng thực địa (AgriScan)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "Pillow>=10.0",
+    "matplotlib>=3.8",
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
+    "PyYAML>=6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pyrefly]
+search-path = ["src"]
+
+[tool.pyrefly.errors]
+untyped-import = false

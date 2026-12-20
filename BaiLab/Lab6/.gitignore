@@ -1,0 +1,31 @@
+# Lab 6 — Không đẩy ảnh raster nặng, file nén, cache và file tạm Office lên Git
+
+# Ảnh raster, file nén & dữ liệu nặng
+*.RAW
+*.raw
+*.JPG
+*.jpg
+*.JPEG
+*.jpeg
+*.TIF
+*.tif
+*.TIFF
+*.tiff
+*.zip
+*.rar
+*.7z
+
+# Đầu ra sinh tự động (chạy lại bằng `python -m lab6.cli --config ... run-all`)
+outputs/
+
+# Môi trường ảo & cache Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# File tạm Office & OS
+~$*
+Thumbs.db
+.DS_Store

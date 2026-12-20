@@ -4,23 +4,30 @@
 Anh_lab3/
 Anh_Lab3_Lan2/
 script_lab3.zip
+scripts.zip
 *.RAW
 *.raw
 *.JPG
 *.jpg
 *.JPEG
 *.jpeg
+*.TIF
+*.tif
+*.TIFF
+*.tiff
 *.zip
 *.rar
+*.7z
 
 # Moi truong ao & cache Python
 .venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+.pytest_cache/
 
 # File tam Office & OS
-~$*.docx
-~$*.xlsx
+~$*
 Thumbs.db
 .DS_Store
 
