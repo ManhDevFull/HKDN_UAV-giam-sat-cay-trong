@@ -121,3 +121,26 @@ Toàn bộ file mẫu hợp lệ sẽ nằm trong `processing/output/demo-for-gr
 - [ ] `maps/grid.geojson` và `alerts/alerts.geojson` hợp lệ chuẩn `EPSG:4326`, không có `geometry` rỗng hoặc `NaN`.
 - [ ] Backend Nhóm C import thành công không lỗi và khớp 100% số lượng `analysis_units`, `index_values`, `alerts`.
 - [ ] Mở đối chiếu vị trí `ndvi.tif` và `alerts.geojson` giữa **QGIS** và **Web bản đồ Nhóm C** khớp đúng tọa độ.
+
+---
+
+## 6. Gói dữ liệu khảo sát thật đã chạy sẵn bàn giao Nhóm C (Cập nhật 20/12/2026)
+
+Nhóm B đã viết script tự động `processing/scripts/export_handover_nhomc.py` để chuyển Orthomosaic thật ghép từ OpenDroneMap (Lab 5) qua pipeline `agriscan.pipeline.runner.analyze_existing` và sinh đủ gói bàn giao chuẩn (`maps/orthomosaic.tif`, `maps/ndvi.tif`, `maps/ndvi_preview.png`, `alerts/alerts.geojson`, `alerts/alerts.csv`, `summary.json`, `manifest.json`):
+
+| Gói bàn giao cục bộ (`processing/output/`) | Mã khảo sát (`survey_id`) | Đối tượng | Hệ tọa độ | Số ô lưới (`1 m × 1 m`) | Cảnh báo (`alerts.geojson`) |
+|---|---|---|---|---:|---:|
+| `handover_nhomc_bo4_saidat/` | `survey_2026-12-19_saidat_bo4` | **Cây sài đất** (ngoài trời nắng, `50/50` ảnh ODM, `0%` cháy sáng) | UTM 49N / GeoJSON `EPSG:4326` | `110` | `1` |
+| `handover_nhomc_bo3_lagai/` | `survey_2026-12-19_lagai_bo3` | **Cây lá gai** (dưới tán cây lớn, `28/29` ảnh ODM) | UTM 49N / GeoJSON `EPSG:4326` | `270` | `0` |
+
+**Lệnh tái tạo lại gói bàn giao cho Nhóm C:**
+```powershell
+cd processing
+.venv\Scripts\python.exe scripts/export_handover_nhomc.py `
+  --odm-ortho ..\BaiLab\Lab5\outputs4\odm\no_gcp\odm_orthophoto\odm_orthophoto.tif `
+  --survey-id survey_2026-12-19_saidat_bo4 `
+  --plot-id plot-saidat-01 `
+  --output output/handover_nhomc_bo4_saidat
+```
+
+*(Lưu ý: Do `processing/output/` chứa ảnh GeoTIFF nặng nên nằm trong `.gitignore`; Nhóm B nén 2 thư mục `handover_nhomc_bo4_saidat/` và `handover_nhomc_bo3_lagai/` gửi qua Google Drive cho Nhóm C import trực tiếp vào Backend/Web.)*
