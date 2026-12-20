@@ -1,0 +1,42 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "plot_id": "plot-lagai-01",
+        "name": "Vườn cây lá gai (dưới tán cây lớn)",
+        "crop_type": "Cây lá gai",
+        "camera_filter": "RGN",
+        "crs": "EPSG:4326"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              108.2129051,
+              16.0771315
+            ],
+            [
+              108.2130609,
+              16.0771315
+            ],
+            [
+              108.2130609,
+              16.0772586
+            ],
+            [
+              108.2129051,
+              16.0772586
+            ],
+            [
+              108.2129051,
+              16.0771315
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

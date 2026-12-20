@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
+import { formatDateTimeLocale, toLocalDateTimeInput } from '../../utils/formatters';
 
 const METHODS = ['drone', 'handheld', 'pole', 'fixed'];
 const STATUS_OPTIONS = ['', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'];
@@ -17,12 +18,6 @@ const EMPTY_FILES = {
   alerts: null,
   processingReport: null,
 };
-
-function formatDateTime(iso) {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('vi-VN');
-}
 
 function getStatusClass(status) {
   switch ((status || '').toUpperCase()) {
@@ -43,7 +38,6 @@ export default function SurveysPage() {
   const [filterStatus, setFilterStatus] = useState('');
   const [surveys, setSurveys] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -75,19 +69,20 @@ export default function SurveysPage() {
 
   const handleUpdateSurvey = async (e) => {
     e.preventDefault();
+    setError('');
+    const targetId = editingSurvey.surveyId || editingSurvey.id;
     try {
-      // Đảm bảo ID được truyền đúng
-      await surveyService.update(editingSurvey.id, {
-        operator: editingSurvey.operator,
-        cameraFilter: editingSurvey.cameraFilter,
-        startedAt: editingSurvey.startedAt,
-        endedAt: editingSurvey.endedAt,
+      await surveyService.update(targetId, {
+        operator: editingSurvey.operator || null,
+        cameraFilter: editingSurvey.cameraFilter || null,
+        startedAt: editingSurvey.startedAt ? new Date(editingSurvey.startedAt).toISOString() : null,
+        endedAt: editingSurvey.endedAt ? new Date(editingSurvey.endedAt).toISOString() : null,
       });
       setNotice('Đã cập nhật thông tin đợt khảo sát.');
       setEditingSurvey(null);
       await loadSurveys(filterPlotId, filterStatus);
-      if (selectedResults?.id === editingSurvey.id) {
-        const res = await surveyService.getResults(editingSurvey.id);
+      if ((selectedResults?.surveyId || selectedResults?.id) === targetId) {
+        const res = await surveyService.getResults(targetId);
         setSelectedResults(res);
       }
     } catch (err) {
@@ -97,22 +92,29 @@ export default function SurveysPage() {
 
   const loadSurveys = async (plotId = filterPlotId, status = filterStatus) => {
     setLoading(true);
+    setError('');
     try {
       const res = await surveyService.list({ plotId, status, size: 50 });
       setSurveys(res.items);
-      setIsDemo(res.isDemo);
+    } catch (err) {
+      setError(err.message || 'Không thể tải danh sách đợt khảo sát từ Backend.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    plotService.list({ size: 50 }).then((res) => {
-      setPlots(res.items);
-      if (res.items.length > 0) {
-        setForm((prev) => ({ ...prev, plotId: prev.plotId || res.items[0].id }));
-      }
-    });
+    plotService
+      .list({ size: 50 })
+      .then((res) => {
+        setPlots(res.items);
+        if (res.items.length > 0) {
+          setForm((prev) => ({ ...prev, plotId: prev.plotId || res.items[0].id }));
+        }
+      })
+      .catch((err) => {
+        setError(err.message || 'Không thể tải danh sách vùng trồng.');
+      });
   }, []);
 
   useEffect(() => {
@@ -257,6 +259,9 @@ export default function SurveysPage() {
         return;
       }
       setSelectedResults(res);
+    } catch (err) {
+      setError(err.message || 'Không thể tải chi tiết kết quả đợt khảo sát.');
+      setSelectedResults(null);
     } finally {
       setLoadingResults(false);
     }
@@ -307,13 +312,6 @@ export default function SurveysPage() {
           </select>
         </div>
       </div>
-
-      {isDemo && (
-        <div className="demo-banner">
-          <strong>Chế độ DEMO:</strong> Đang hiển thị lịch sử khảo sát mẫu từ <code>surveys.mock.json</code>. Cần bật
-          Backend Spring Boot để tạo survey và upload kết quả thật.
-        </div>
-      )}
 
       {error && (
         <div className="demo-banner" style={{ background: '#fee2e2', borderColor: '#ef4444', color: '#991b1b' }}>
@@ -409,7 +407,7 @@ export default function SurveysPage() {
               />
             </label>
           </div>
-          <button type="submit" className="btn btn-primary" disabled={!form.plotId || isDemo}>
+          <button type="submit" className="btn btn-primary" disabled={!form.plotId}>
             Tạo Survey
           </button>
         </form>
@@ -670,7 +668,7 @@ export default function SurveysPage() {
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary" disabled={uploading || isDemo}>
+            <button type="submit" className="btn btn-primary" disabled={uploading}>
               {uploading ? 'Đang upload & import...' : 'Tải lên & Import kết quả'}
             </button>
           </form>
@@ -742,13 +740,10 @@ export default function SurveysPage() {
             {surveys.map((s) => (
               <tr key={s.id}>
                 <td>
-                  <strong>{s.surveyCode}</strong>{' '}
-                  {s.demoLabel && (
-                    <span style={{ color: '#b45309', fontSize: '0.78rem', fontWeight: 600 }}>[DEMO]</span>
-                  )}
+                  <strong>{s.surveyCode}</strong>
                 </td>
                 <td>{s.plotName || '—'}</td>
-                <td>{formatDateTime(s.startedAt)}</td>
+                <td>{formatDateTimeLocale(s.startedAt)}</td>
                 <td>{s.acquisitionMethod}</td>
                 <td>{s.cameraModel || '—'}</td>
                 <td>
@@ -759,7 +754,6 @@ export default function SurveysPage() {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={Boolean(s.demoLabel) || isDemo}
                       onClick={() => openUploadPanel(s)}
                     >
                       {s.processingStatus === 'COMPLETED' ? 'Upload lại' : 'Upload kết quả'}
@@ -767,7 +761,7 @@ export default function SurveysPage() {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={Boolean(s.demoLabel) || isDemo || loadingResults}
+                      disabled={loadingResults}
                       onClick={() => handleViewResults(s)}
                     >
                       Chi tiết
@@ -782,7 +776,7 @@ export default function SurveysPage() {
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
-                      disabled={Boolean(s.demoLabel) || isDemo || s.processingStatus === 'COMPLETED'}
+                      disabled={s.processingStatus === 'COMPLETED'}
                       title={
                         s.processingStatus === 'COMPLETED'
                           ? 'Không thể xóa đợt khảo sát đã có kết quả import'
@@ -855,10 +849,10 @@ export default function SurveysPage() {
                   <strong>Trạng thái:</strong> {selectedResults.processingStatus}
                 </span>
                 <span>
-                  <strong>Bắt đầu:</strong> {formatDateTime(selectedResults.startedAt || selectedResults.surveyDate)}
+                  <strong>Bắt đầu:</strong> {formatDateTimeLocale(selectedResults.startedAt || selectedResults.surveyDate)}
                 </span>
                 <span>
-                  <strong>Kết thúc:</strong> {formatDateTime(selectedResults.endedAt)}
+                  <strong>Kết thúc:</strong> {formatDateTimeLocale(selectedResults.endedAt)}
                 </span>
                 <span>
                   <strong>Người vận hành:</strong> {selectedResults.operator || '—'}
@@ -1026,7 +1020,7 @@ export default function SurveysPage() {
                   <span>Thời gian bắt đầu</span>
                   <input
                     type="datetime-local"
-                    value={editingSurvey.startedAt ? new Date(editingSurvey.startedAt).toISOString().slice(0, 16) : ''}
+                    value={toLocalDateTimeInput(editingSurvey.startedAt)}
                     onChange={(e) => setEditingSurvey({ ...editingSurvey, startedAt: e.target.value })}
                   />
                 </label>
@@ -1034,7 +1028,7 @@ export default function SurveysPage() {
                   <span>Thời gian kết thúc</span>
                   <input
                     type="datetime-local"
-                    value={editingSurvey.endedAt ? new Date(editingSurvey.endedAt).toISOString().slice(0, 16) : ''}
+                    value={toLocalDateTimeInput(editingSurvey.endedAt)}
                     onChange={(e) => setEditingSurvey({ ...editingSurvey, endedAt: e.target.value })}
                   />
                 </label>

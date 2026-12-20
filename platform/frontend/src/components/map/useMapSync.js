@@ -3,18 +3,8 @@ import { useEffect, useRef } from 'react';
 /**
  * useMapSync - Bidirectional pan/zoom sync between two Leaflet map instances.
  *
- * When map A moves (pan or zoom), map B flies to the same center/zoom, and vice
- * versa. A lock flag (`syncing`) prevents feedback loops: while one map is being
- * driven programmatically by the other, its own moveend/zoomend handlers are
- * ignored.
- *
- * Usage:
- *   const [mapA, setMapA] = useState(null);
- *   const [mapB, setMapB] = useState(null);
- *   useMapSync(mapA, mapB);
- *
- * Pan/zoom on either map drives the other. Debounced via requestAnimationFrame
- * so rapid drags don't spam flyTo calls.
+ * Uses `source.getCenter()` and `source.getZoom()` and locks syncing until
+ * the driven map finishes settling (with `animate: false` to avoid async bounce loops).
  */
 export default function useMapSync(mapA, mapB) {
   const syncing = useRef(false);
@@ -22,13 +12,20 @@ export default function useMapSync(mapA, mapB) {
 
   const drive = useRef((source, target) => {
     if (!target || syncing.current) return;
-    const { center, zoom } = source;
-    syncing.current = true;
+    const center = source.getCenter();
+    const zoom = source.getZoom();
+    if (!center || !Number.isFinite(zoom)) return;
+
     if (raf.current) cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => {
-      target.setZoom(Math.round(zoom), { animate: false, duration: 0 });
-      target.panTo(center, { animate: true, duration: 0.4 });
-      syncing.current = false;
+      syncing.current = true;
+      try {
+        target.setView(center, zoom, { animate: false });
+      } finally {
+        setTimeout(() => {
+          syncing.current = false;
+        }, 60);
+      }
     });
   });
 

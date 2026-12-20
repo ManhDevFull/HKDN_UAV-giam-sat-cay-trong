@@ -3,15 +3,11 @@ import {
   FIELD_CHECK_CONCLUSIONS,
   fieldCheckService,
 } from '../../services/fieldCheckService';
+import { toLocalDateTimeInput } from '../../utils/formatters';
 
-function toLocalDateTimeInput(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-export default function FieldCheckFormModal({ alert, isDemo = false, onClose, onSaved }) {
+export default function FieldCheckFormModal({ alert, onClose, onSaved }) {
   const [inspector, setInspector] = useState('');
-  const [checkedAt, setCheckedAt] = useState(toLocalDateTimeInput());
+  const [checkedAt, setCheckedAt] = useState(() => toLocalDateTimeInput(new Date().toISOString()));
   const [conclusion, setConclusion] = useState('WATER_STRESS');
   const [notes, setNotes] = useState('');
   const [latitude, setLatitude] = useState(
@@ -66,10 +62,6 @@ export default function FieldCheckFormModal({ alert, isDemo = false, onClose, on
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isDemo || alert?.demoLabel) {
-      setErrorMsg('Đang ở chế độ DEMO (chưa kết nối Backend). Hãy bật Backend để lưu kết quả xác minh.');
-      return;
-    }
     if (!inspector.trim()) {
       setErrorMsg('Vui lòng nhập tên người kiểm tra.');
       return;

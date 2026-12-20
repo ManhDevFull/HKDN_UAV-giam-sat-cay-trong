@@ -1,0 +1,42 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "plot_id": "plot-saidat-01",
+        "name": "Vườn cây sài đất (ngoài trời nắng)",
+        "crop_type": "Cây sài đất",
+        "camera_filter": "RGN",
+        "crs": "EPSG:4326"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              108.2131069,
+              16.0771034
+            ],
+            [
+              108.2131969,
+              16.0771034
+            ],
+            [
+              108.2131969,
+              16.0771984
+            ],
+            [
+              108.2131069,
+              16.0771984
+            ],
+            [
+              108.2131069,
+              16.0771034
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

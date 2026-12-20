@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { GeoJSON } from 'react-leaflet';
-import alertsDemoGeoJson from '../../mock/alerts.mock.geojson';
 
 const PLOT_STYLE = {
   color: '#16a34a',
@@ -67,7 +66,7 @@ export default function VectorFeatureLayer({
   plots = [],
   alertsGeoJson = null,
   isSyntheticDemo = false,
-  surveyId = 'demo',
+  surveyId = 'default',
   focusedAlertCode = null,
   focusTick = 0,
   showPlots = true,
@@ -98,21 +97,20 @@ export default function VectorFeatureLayer({
           cropType: p.cropType,
           ownerName: p.ownerName,
           areaM2: p.areaM2,
-          demoLabel: p.demoLabel,
         },
         geometry: p.boundary,
       })),
   };
 
-  const activeAlertsData = alertsGeoJson || alertsDemoGeoJson;
-  const showDemoTag = !alertsGeoJson || isSyntheticDemo;
+  const activeAlertsData = alertsGeoJson;
+  const showDemoTag = Boolean(isSyntheticDemo);
 
   const onEachPlot = (feature, layer) => {
-    const { name, cropType, ownerName, areaM2, demoLabel } = feature.properties;
+    const { name, cropType, ownerName, areaM2 } = feature.properties;
     const formattedArea = areaM2 ? `${Number(areaM2).toLocaleString('vi-VN')} m²` : 'Chưa xác định';
     layer.bindPopup(
       `<div style="min-width:180px">
-        <strong>${name}</strong>${demoLabel ? ' <span style="color:#b45309">[DEMO]</span>' : ''}<br/>
+        <strong>${name}</strong><br/>
         <span>Cây trồng: <b>${cropType}</b></span><br/>
         <span>Chủ hộ/HTX: ${ownerName || '—'}</span><br/>
         <span>Diện tích: ${formattedArea}</span>
@@ -164,7 +162,7 @@ export default function VectorFeatureLayer({
 
       {showAlerts && activeAlertsData?.features?.length > 0 && (
         <GeoJSON
-          key={`alerts-${alertsGeoJson ? `live-${surveyId}-${activeAlertsData.features.length}` : 'demo'}-${focusedAlertCode || 'none'}`}
+          key={`alerts-live-${surveyId}-${activeAlertsData.features.length}-${focusedAlertCode || 'none'}`}
           data={activeAlertsData}
           style={(feature) => getAlertStyle(feature, focusedAlertCode)}
           onEachFeature={onEachAlert}

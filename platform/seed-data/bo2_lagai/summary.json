@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "status": "completed",
+  "survey_id": "survey_2026-12-18_lagai_bo2",
+  "plot_id": "plot-lagai-01",
+  "created_at": "2026-12-20T10:11:16.549478+00:00",
+  "software_version": "0.1.0",
+  "source": {
+    "type": "existing_mosaic",
+    "odm_reconstruction_verified": false
+  },
+  "analysis_eligibility": {
+    "experimental": true,
+    "synthetic": false,
+    "absolute_reflectance": false,
+    "absolute_reflectance_accuracy_lt_5_percent": "not_verified",
+    "cross_survey_comparison": false,
+    "disease_diagnosis": false,
+    "purpose": "Within-survey vegetation screening; thresholds need field validation"
+  },
+  "mosaic_quality": {
+    "path": "maps/orthomosaic.tif",
+    "crs": "EPSG:32649",
+    "width": 2332,
+    "height": 1741,
+    "bands": [
+      "red",
+      "green",
+      "nir"
+    ],
+    "dtypes": [
+      "float32",
+      "float32",
+      "float32"
+    ],
+    "pixel_size_m": [
+      0.012203856404952319,
+      0.012204526823162733
+    ],
+    "bounds": [
+      201829.75410625,
+      1779461.44582593,
+      201858.21349938636,
+      1779482.693907129
+    ],
+    "valid_pixels": 2508801,
+    "valid_fraction_bbox": 0.6179294543957012,
+    "band_min": [
+      0.0024999999441206455,
+      0.002400000113993883,
+      0.0034000000450760126
+    ],
+    "band_max": [
+      0.025499999523162842,
+      0.025499999523162842,
+      0.025499999523162842
+    ],
+    "aoi_coverage": null,
+    "holes_verified": false,
+    "warnings": [
+      "Chưa có AOI: chưa kiểm chứng vùng khảo sát bị hổng hay thiếu biên."
+    ]
+  },
+  "crs_metadata": {
+    "crs": "EPSG:32649",
+    "cell_size_m": 1.0,
+    "anchor_x": 0.0,
+    "anchor_y": 0.0,
+    "transform": [
+      0.012203856404952319,
+      0.0,
+      201829.75410625,
+      0.0,
+      -0.012204526823162733,
+      1779482.693907129
+    ],
+    "width": 2332,
+    "height": 1741,
+    "pixel_area_m2": 0.0001489422928402669,
+    "geometry_crs": "EPSG:32649",
+    "geojson_crs": "EPSG:4326"
+  },
+  "grid_unit_count": 660,
+  "pixel_counts": {
+    "valid_pixel_count": 2508801,
+    "vegetation_pixel_count": 1997,
+    "shadow_pixel_count": 1228393,
+    "bare_soil_pixel_count": 1278411
+  },
+  "anomalies": {
+    "eligible_unit_count": 0,
+    "excluded_unit_count": 660,
+    "method_a_count": 0,
+    "method_b_count": 0,
+    "alert_count": 0,
+    "counts_by_severity": {}
+  },
+  "methods": {
+    "A": "NDVI below configured threshold",
+    "B": "Lower-tail z-score across eligible cells in the same plot"
+  },
+  "paths": {
+    "orthomosaic": "maps/orthomosaic.tif",
+    "ndvi": "maps/ndvi.tif",
+    "vegetation_mask": "maps/vegetation_mask.tif",
+    "shadow_mask": "maps/shadow_mask.tif",
+    "bare_soil_mask": "maps/bare_soil_mask.tif",
+    "grid_id": "maps/grid_id.tif",
+    "grid_geojson": "maps/grid.geojson",
+    "statistics_csv": "maps/statistics.csv",
+    "statistics_json": "maps/statistics.json",
+    "preview": "maps/ndvi_preview.png",
+    "alerts_geojson": "alerts/alerts.geojson",
+    "alerts_csv": "alerts/alerts.csv",
+    "anomaly_report": "alerts/anomaly_report.json"
+  }
+}

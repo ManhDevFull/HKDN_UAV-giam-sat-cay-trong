@@ -1,0 +1,98 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              108.21314988873011,
+              16.077154449437554
+            ],
+            [
+              108.21314976283388,
+              16.077163479031544
+            ],
+            [
+              108.21315910183966,
+              16.077163600756542
+            ],
+            [
+              108.21315922773549,
+              16.077154571162477
+            ],
+            [
+              108.21314988873011,
+              16.077154449437554
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "survey_id": "survey_2026-12-19_saidat_bo4",
+        "plot_id": "plot-saidat-01",
+        "unit_id": "plot-saidat-01:201845:1779479",
+        "unit_code": "plot-saidat-01:201845:1779479",
+        "index_name": "NDVI",
+        "raster_id": 66,
+        "cell_size_m": 1.0,
+        "area_m2": 1.0,
+        "total_pixel_count": 40000.0,
+        "valid_pixel_count": 40000,
+        "vegetation_pixel_count": 4257,
+        "pixel_count": 4257,
+        "shadow_pixel_count": 35692.0,
+        "bare_soil_pixel_count": 51.0,
+        "vegetation_fraction": 0.106425,
+        "coverage_fraction": 1.0,
+        "vegetation_area_m2": 0.10642500000128335,
+        "valid_area_m2": 1.0000000000120588,
+        "qa_usable": true,
+        "qa_flags": [],
+        "mean_ndvi": 0.28273377005892064,
+        "median_ndvi": 0.2857142984867096,
+        "std_ndvi": 0.023771981543940137,
+        "min_ndvi": 0.20000001788139343,
+        "max_ndvi": 0.36102235317230225,
+        "p10_ndvi": 0.2507241666316986,
+        "p90_ndvi": 0.30999311804771423,
+        "mean_value": 0.28273377005892064,
+        "median_value": 0.2857142984867096,
+        "std_value": 0.023771981543940137,
+        "min_value": 0.20000001788139343,
+        "max_value": 0.36102235317230225,
+        "anomaly_type": "absolute",
+        "method": "A",
+        "observed_value": 0.28273377005892064,
+        "reference_value": 0.35,
+        "threshold": 0.35,
+        "strength": 0.3363311497053967,
+        "reason": "Vegetation mean NDVI 0.2827 is below the experimental threshold 0.3500; field inspection required.",
+        "method_agreement": false,
+        "unit_ids": [
+          "plot-saidat-01:201845:1779479"
+        ],
+        "unit_count": 1,
+        "minimum_unit_ndvi": 0.28273377005892064,
+        "agreement_fraction": 0.0,
+        "alert_code": "ALT-93C3F9B8568C3644",
+        "severity": "medium",
+        "priority_score": 43.54318,
+        "area_fraction": 1.0,
+        "status": "PENDING",
+        "evidence_type": "screening",
+        "threshold_status": "experimental",
+        "priority_rank": 1
+      }
+    }
+  ],
+  "metadata": {
+    "survey_id": "survey_2026-12-19_saidat_bo4",
+    "plot_id": "plot-saidat-01",
+    "coordinate_reference_system": "EPSG:4326",
+    "evidence_type": "screening",
+    "threshold_status": "experimental"
+  }
+}

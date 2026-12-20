@@ -18,7 +18,6 @@ export const surveyService = {
     return {
       items: response.data?.content || [],
       total: response.data?.totalElements || 0,
-      isDemo: false,
     };
   },
 
@@ -26,7 +25,6 @@ export const surveyService = {
     const response = await apiClient.get(`/plots/${plotId}/surveys`);
     return {
       items: response.data || [],
-      isDemo: false,
     };
   },
 

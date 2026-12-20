@@ -28,6 +28,9 @@ public interface SurveyRepository extends JpaRepository<Survey, UUID> {
     @EntityGraph(attributePaths = "plot")
     Optional<Survey> findWithPlotById(UUID id);
 
+    @EntityGraph(attributePaths = "plot")
+    Optional<Survey> findWithPlotBySurveyCode(String surveyCode);
+
     boolean existsByPlotId(UUID plotId);
 
     boolean existsBySurveyCode(String surveyCode);

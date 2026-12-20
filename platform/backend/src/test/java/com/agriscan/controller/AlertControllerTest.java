@@ -22,6 +22,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -87,5 +89,27 @@ class AlertControllerTest {
                         .content("{\"status\":\"VERIFIED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("VERIFIED"));
+    }
+
+    @Test
+    void exportWorkOrder_xlsxAndCsvReturnAttachmentHeadersAndRejectInvalidFormat() throws Exception {
+        when(workOrderExportService.resolveAlertsForExport(any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(workOrderExportService.exportXlsx(any(), any(), any()))
+                .thenReturn(new byte[]{0x50, 0x4B, 0x03, 0x04});
+        when(workOrderExportService.exportCsv(any(), any(), any()))
+                .thenReturn("STT,Mã cảnh báo\n".getBytes());
+
+        mockMvc.perform(get("/api/alerts/work-order/export").param("format", "xlsx"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+
+        mockMvc.perform(get("/api/alerts/work-order/export").param("format", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+
+        mockMvc.perform(get("/api/alerts/work-order/export").param("format", "pdf"))
+                .andExpect(status().isBadRequest());
     }
 }
