@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { to: '/plots', label: 'Quản lý Plot' },
   { to: '/surveys', label: 'Quản lý Survey' },
   { to: '/alerts', label: 'Danh sách cảnh báo' },
+  { to: '/field-checks', label: 'Xác minh thực địa' },
   { to: '/map', label: 'Bản đồ giám sát' },
 ];
 

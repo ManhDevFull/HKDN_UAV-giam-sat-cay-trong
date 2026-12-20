@@ -2,6 +2,7 @@ package com.agriscan.controller;
 
 import com.agriscan.dto.response.AlertResponse;
 import com.agriscan.service.AlertService;
+import com.agriscan.service.WorkOrderExportService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +33,9 @@ class AlertControllerTest {
 
     @MockBean
     private AlertService alertService;
+
+    @MockBean
+    private WorkOrderExportService workOrderExportService;
 
     private AlertResponse sampleAlertResponse(UUID id, String status) throws Exception {
         ObjectMapper mapper = new ObjectMapper();

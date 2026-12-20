@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { alertService } from '../../services/alertService';
 import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
+import WorkOrderPrintModal from './WorkOrderPrintModal';
+import FieldCheckFormModal from './FieldCheckFormModal';
 
 const ALERT_STATUSES = [
   { value: 'PENDING', label: 'Chờ xử lý', color: '#f59e0b' },
@@ -77,6 +79,10 @@ export default function AlertsPage() {
 
   // State cho Modal xem chi tiết kỹ thuật dành cho chuyên gia
   const [selectedAlertForDetail, setSelectedAlertForDetail] = useState(null);
+  const [selectedAlertIds, setSelectedAlertIds] = useState([]);
+  const [showWorkOrderModal, setShowWorkOrderModal] = useState(false);
+  const [fieldCheckTargetAlert, setFieldCheckTargetAlert] = useState(null);
+  const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
     plotService.list({ size: 50 }).then((res) => setPlots(res.items));
@@ -97,6 +103,7 @@ export default function AlertsPage() {
       setAlerts(res.items || []);
       setTotal(res.total || 0);
       setIsDemo(res.isDemo || false);
+      setSelectedAlertIds([]);
     } catch (err) {
       setErrorMsg('Không thể tải danh sách cảnh báo từ hệ thống.');
     } finally {
@@ -132,6 +139,32 @@ export default function AlertsPage() {
     });
   };
 
+  const toggleSelectAlert = (id) => {
+    setSelectedAlertIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allSelected = alerts.length > 0 && alerts.every((a) => selectedAlertIds.includes(a.id));
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedAlertIds([]);
+    } else {
+      setSelectedAlertIds(alerts.map((a) => a.id));
+    }
+  };
+
+  const handleFieldCheckSaved = (saved) => {
+    setSuccessMsg(`Đã lưu kết quả xác minh thực địa cho cảnh báo ${saved.alertCode} (trạng thái mới: ${saved.alertStatus}).`);
+    setAlerts((prev) =>
+      prev.map((item) =>
+        item.id === saved.alertId ? { ...item, status: saved.alertStatus } : item
+      )
+    );
+    setTimeout(() => setSuccessMsg(''), 6000);
+  };
+
   const filteredSurveys = filterPlotId
     ? surveys.filter((s) => s.plotId === filterPlotId)
     : surveys;
@@ -156,7 +189,32 @@ export default function AlertsPage() {
             </span>
           )}
         </div>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowWorkOrderModal(true)}
+            disabled={alerts.length === 0}
+            style={{ padding: '9px 16px', borderRadius: '8px', background: '#1e40af', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}
+          >
+            📋 Xuất phiếu giao việc{selectedAlertIds.length > 0 ? ` (${selectedAlertIds.length})` : ''}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate('/field-checks')}
+            style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#1f2937', cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}
+          >
+            🗂️ Lịch sử xác minh
+          </button>
+        </div>
       </div>
+
+      {successMsg && (
+        <div style={{ padding: '12px 16px', background: '#dcfce7', border: '1px solid #16a34a', color: '#166534', borderRadius: '8px', marginBottom: '16px', fontWeight: 500 }}>
+          ✅ {successMsg}
+        </div>
+      )}
 
       {errorMsg && (
         <div style={{ padding: '12px 16px', background: '#fee2e2', border: '1px solid #dc2626', color: '#991b1b', borderRadius: '8px', marginBottom: '16px' }}>
@@ -238,28 +296,36 @@ export default function AlertsPage() {
 
       {/* Bảng danh sách cảnh báo */}
       <div style={{ background: '#fff', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', overflowX: 'auto' }}>
-        <table className="data-table" style={{ width: '100%', minWidth: '1350px', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <table className="data-table" style={{ width: '100%', minWidth: '1420px', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb', color: '#4b5563', fontSize: '0.85rem', textTransform: 'uppercase' }}>
+              <th style={{ padding: '16px 12px', width: '44px', textAlign: 'center' }}>
+                <input
+                  type="checkbox"
+                  aria-label="Chọn tất cả cảnh báo"
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                />
+              </th>
               <th style={{ padding: '16px 20px', width: '180px' }}>Mã cảnh báo</th>
-              <th style={{ padding: '16px 20px', width: '480px' }}>Nội dung cảnh báo</th>
+              <th style={{ padding: '16px 20px', width: '440px' }}>Nội dung cảnh báo</th>
               <th style={{ padding: '16px 20px', width: '200px' }}>Khu vực / Đợt bay</th>
               <th style={{ padding: '16px 20px', width: '150px' }}>Chỉ số đo đạc</th>
               <th style={{ padding: '16px 20px', width: '140px' }}>Mức độ</th>
               <th style={{ padding: '16px 20px', width: '180px', whiteSpace: 'nowrap' }}>Trạng thái</th>
-              <th style={{ padding: '16px 20px', width: '160px', textAlign: 'center' }}>Thao tác</th>
+              <th style={{ padding: '16px 20px', width: '220px', textAlign: 'center' }}>Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
                   Đang tải danh sách cảnh báo...
                 </td>
               </tr>
             ) : alerts.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
                   ✨ Không có cảnh báo nào phù hợp với bộ lọc hiện tại.
                 </td>
               </tr>
@@ -268,14 +334,23 @@ export default function AlertsPage() {
                 const sev = (alert.severity || 'low').toLowerCase();
                 const friendly = formatFriendlyAlert(alert);
                 const shortUnitCode = alert.unitCode ? alert.unitCode.split(':').pop() : 'N/A';
+                const isChecked = selectedAlertIds.includes(alert.id);
 
                 return (
                   <tr
                     key={alert.id}
-                    style={{ borderBottom: '1px solid #f3f4f6', transition: 'background 0.2s' }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#f9fafb'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                    style={{ borderBottom: '1px solid #f3f4f6', transition: 'background 0.2s', background: isChecked ? '#eff6ff' : 'transparent' }}
+                    onMouseEnter={(e) => { if (!isChecked) e.currentTarget.style.background = '#f9fafb'; }}
+                    onMouseLeave={(e) => { if (!isChecked) e.currentTarget.style.background = 'transparent'; }}
                   >
+                    <td style={{ padding: '16px 12px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn cảnh báo ${alert.alertCode}`}
+                        checked={isChecked}
+                        onChange={() => toggleSelectAlert(alert.id)}
+                      />
+                    </td>
                     {/* Cột 1: Mã cảnh báo */}
                     <td style={{ padding: '16px 20px', whiteSpace: 'nowrap', width: '180px' }}>
                       <span
@@ -360,15 +435,25 @@ export default function AlertsPage() {
                     </td>
 
                     {/* Thao tác */}
-                    <td style={{ padding: '16px 20px', textAlign: 'center', whiteSpace: 'nowrap', width: '160px' }} onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ padding: '8px 14px', fontSize: '0.85rem', background: '#059669', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
-                        onClick={() => handleJumpToMap(alert)}
-                      >
-                        🗺️ Xem trên bản đồ
-                      </button>
+                    <td style={{ padding: '16px 20px', textAlign: 'center', whiteSpace: 'nowrap', width: '220px' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: '7px 12px', fontSize: '0.82rem', background: '#059669', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+                          onClick={() => handleJumpToMap(alert)}
+                        >
+                          🗺️ Bản đồ
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '7px 12px', fontSize: '0.82rem', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+                          onClick={() => setFieldCheckTargetAlert(alert)}
+                        >
+                          ✅ Xác minh
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -591,6 +676,18 @@ export default function AlertsPage() {
               </button>
               <button
                 type="button"
+                className="btn"
+                onClick={() => {
+                  const alert = selectedAlertForDetail;
+                  setSelectedAlertForDetail(null);
+                  setFieldCheckTargetAlert(alert);
+                }}
+                style={{ padding: '8px 16px', borderRadius: '6px', background: '#1d4ed8', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+              >
+                ✅ Nhập kết quả xác minh
+              </button>
+              <button
+                type="button"
                 className="btn btn-primary"
                 onClick={() => {
                   const alert = selectedAlertForDetail;
@@ -604,6 +701,30 @@ export default function AlertsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {showWorkOrderModal && (
+        <WorkOrderPrintModal
+          alerts={alerts}
+          selectedIds={selectedAlertIds}
+          filters={{
+            plotId: filterPlotId,
+            surveyId: filterSurveyId,
+            status: filterStatus,
+            severity: filterSeverity,
+          }}
+          isDemo={isDemo}
+          onClose={() => setShowWorkOrderModal(false)}
+        />
+      )}
+
+      {fieldCheckTargetAlert && (
+        <FieldCheckFormModal
+          alert={fieldCheckTargetAlert}
+          isDemo={isDemo}
+          onClose={() => setFieldCheckTargetAlert(null)}
+          onSaved={handleFieldCheckSaved}
+        />
       )}
     </div>
   );
