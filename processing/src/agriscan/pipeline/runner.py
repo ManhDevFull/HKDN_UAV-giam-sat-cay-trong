@@ -77,7 +77,8 @@ def _normalize_mosaic(source_path: Path, output_path: Path, scale: float) -> Non
 
 
 def _analyze(stage: Path, mosaic: Path, config: dict, survey_id: str, plot_id: str,
-             *, boundary_path: Path | None, source_info: dict, quality: dict, synthetic=False) -> dict:
+             *, boundary_path: Path | None, source_info: dict, quality: dict, synthetic=False,
+             radiometry_info: dict | None = None) -> dict:
     print('NDVI, masks and metric grid...', flush=True)
     indices = analyze_mosaic(mosaic, stage / 'maps', config=config, survey_id=survey_id,
                              plot_id=plot_id, boundary_path=boundary_path)
@@ -85,12 +86,17 @@ def _analyze(stage: Path, mosaic: Path, config: dict, survey_id: str, plot_id: s
     alerts = generate_alerts(indices['records'], survey_id=survey_id, plot_id=plot_id,
                              config=config, output_dir=stage / 'alerts', crs=indices['crs'])
     paths = {'orthomosaic': str(mosaic), **indices['paths'], **alerts['paths']}
+    has_option_b = bool(radiometry_info and radiometry_info.get('enabled'))
+    reference_type = 'tu-che' if has_option_b else 'none_experimental'
     eligibility = {'experimental': True, 'synthetic': synthetic, 'absolute_reflectance': False,
+                   'signal_type': 'relative_signal', 'reference_type': reference_type,
                    'absolute_reflectance_accuracy_lt_5_percent': 'not_verified',
-                   'cross_survey_comparison': False, 'disease_diagnosis': False,
+                   'cross_survey_comparison': has_option_b, 'disease_diagnosis': False,
                    'purpose': 'Within-survey vegetation screening; thresholds need field validation'}
     report = {'schema_version': 1, 'status': 'completed', 'survey_id': survey_id, 'plot_id': plot_id,
               'created_at': datetime.now(timezone.utc).isoformat(), 'software_version': version('survey-processing'),
+              'signal_type': 'relative_signal', 'reference_type': reference_type,
+              'option_b_calibration': radiometry_info,
               'source': source_info, 'analysis_eligibility': eligibility, 'mosaic_quality': quality,
               'crs_metadata': indices['crs_metadata'], 'grid_unit_count': len(indices['records']),
               'pixel_counts': indices['summary'],
@@ -99,6 +105,7 @@ def _analyze(stage: Path, mosaic: Path, config: dict, survey_id: str, plot_id: s
               'methods': {'A': 'NDVI below configured threshold', 'B': 'Lower-tail z-score across eligible cells in the same plot'},
               'paths': paths}
     manifest = {'schema_version': 1, 'stage': 'vegetation_screening', 'survey_id': survey_id, 'plot_id': plot_id,
+                'signal_type': 'relative_signal', 'reference_type': reference_type,
                 'analysis_eligibility': eligibility, 'band_order': ['red', 'green', 'nir'], 'units': 'relative_signal',
                 'geojson_crs': 'EPSG:4326', 'raster_crs': indices['crs'], 'paths': paths,
                 'summary': 'summary.json', 'config': 'workflow.yaml',
@@ -235,9 +242,11 @@ def run_pipeline(config_path: str | Path | None = None, survey_dir: str | Path |
                 _write_json(stage / 'mosaic_quality.json', odm)
                 report = _analyze(stage, mosaic, config, str(metadata['survey_id']), str(metadata['plot_id']),
                                   boundary_path=boundary, quality=odm,
+                                  radiometry_info=prepared['report'].get('option_b_calibration'),
                                   source_info={'type': 'raw_single_frame_no_mosaic', 'counts': validation['counts'],
                                                'prepared_images': prepared['report']['prepared_count'],
                                                'rejected_images': prepared['report']['rejected_count'],
+                                               'gps_filtered_images': prepared['report'].get('gps_filtered_count', 0),
                                                'analyzed_frame': first_record['source']})
             except Exception as exc:
                 log_path = getattr(exc, 'log_path', None)

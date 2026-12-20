@@ -10,6 +10,11 @@ import numpy as np
 from PIL import Image
 import tifffile
 
+from agriscan.calibration.option_b import (
+    apply_option_b_normalization,
+    discover_option_b_calibration,
+    is_valid_gps,
+)
 from agriscan.io.raw_reader import read_raw
 from processing.images import pair_jpegs, read_jpeg_metadata
 from processing.radiometry import RelativeCorrector, load_settings
@@ -80,38 +85,57 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
     pairs, _, reasons = pair_jpegs(raws, jpegs, max_delta_seconds=settings['max_jpeg_delta_seconds'])
     image_dir = output_dir / 'images'
     image_dir.mkdir(parents=True)
-    records, positions, rejected = [], {}, []
+    records, positions, rejected, gps_filtered = [], {}, [], []
     capture_days = set()
     scale = config.get('mosaicking', {}).get('common_scale', 16384)
+    # Tự động phát hiện ảnh dark frame & tấm trắng trước/sau (Phương án B)
+    option_b = discover_option_b_calibration(survey_dir, metadata)
+    total_raws = len(raws)
     for number, path in enumerate(raws, 1):
         mosaic, info = read_raw(path, survey_metadata=metadata)
         pattern = info.get('cfa_pattern')
         if pattern != 'RGGB':
             raise ValueError(f'{path.name}: unverified Bayer pattern')
         channels = split_bayer_channels(mosaic, pattern)
-        planes = {name: np.maximum(plane.astype(np.float32) - settings['raw_black_level'], 0) for name, plane in channels.items()}
-        for name, plane in channels.items():
-            planes[name][plane >= info['white_level']] = np.nan
         capture = read_jpeg_metadata(pairs[path]) if path in pairs else {}
         if capture.get('model') not in (None, 'Survey3W_RGN'):
             raise ValueError(f'{path.name}: paired JPG model conflicts with Survey3W RGN')
         if capture and (capture['width'], capture['height']) != (mosaic.shape[1], mosaic.shape[0]):
             raise ValueError(f'{path.name}: paired JPG and RAW dimensions do not match')
-        native = dict(info, decoder='mapir-survey3-packed12', pattern=pattern,
-                      black_level_source='workflow settings', vignetting_corrected=False, warnings=[])
-        planes, correction = corrector.apply(planes, native, capture)
+        if option_b is not None:
+            weight = (number - 1) / max(total_raws - 1, 1)
+            stack = apply_option_b_normalization(
+                channels, option_b, weight=weight, white_level=float(info['white_level'])
+            )
+            correction = {
+                'correction': {
+                    'method': 'option_b_reference_panel',
+                    'interp_weight': round(weight, 4),
+                    'dark_file': option_b['dark_file'],
+                },
+                'quality': {'flags': []},
+                'warnings': list(option_b['warnings']),
+            }
+        else:
+            planes = {name: np.maximum(plane.astype(np.float32) - settings['raw_black_level'], 0) for name, plane in channels.items()}
+            for name, plane in channels.items():
+                planes[name][plane >= info['white_level']] = np.nan
+            native = dict(info, decoder='mapir-survey3-packed12', pattern=pattern,
+                          black_level_source='workflow settings', vignetting_corrected=False, warnings=[])
+            planes, correction = corrector.apply(planes, native, capture)
+            stack = np.stack([planes['R'], (planes['G1'] + planes['G2']) / 2, planes['B']], axis=-1)
         record = {'source': path.relative_to(survey_dir).as_posix(), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                   'jpeg_association': reasons[path], 'correction': correction['correction'],
                   'quality': correction['quality'], 'warnings': correction['warnings']}
-        position = _gps(pairs[path]) if path in pairs else None
+        raw_position = _gps(pairs[path]) if path in pairs else None
+        gps_ok, gps_reason = is_valid_gps(raw_position)
+        position = raw_position if gps_ok else None
+        if raw_position is not None and not gps_ok:
+            gps_filtered.append({'source': record['source'], 'reason': gps_reason, 'raw_gps': raw_position})
+            record['warnings'].append(f'Đã lọc GPS lỗi ({gps_reason}) trước khi truyền sang ODM')
         if any(flag in correction['quality']['flags'] for flag in ('low_signal', 'no_valid_pixels')):
             rejected.append(dict(record, reason='unusable_signal', quality_flags=correction['quality']['flags']))
             continue
-        # [TEMP NO-MOSAIC] Allow images without GPS when mosaicking is disabled
-        # if position is None:
-        #     rejected.append(dict(record, reason='missing_valid_GPS'))
-        #     continue
-        stack = np.stack([planes['R'], (planes['G1'] + planes['G2']) / 2, planes['B']], axis=-1)
         valid = np.isfinite(stack).all(axis=-1)
         record['joint_valid_fraction'] = float(np.count_nonzero(valid) / valid.size)
         record['sensor_saturation_fraction'] = info['pixel_stats']['saturated_ratio']
@@ -120,7 +144,8 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
             continue
         if not np.all(valid):
             record['warnings'].append('Invalid/saturated RAW pixels are encoded as zero; ODM interpolation near these pixels is not quantitatively verified')
-        if np.any(stack[valid] * scale > 65535):
+        # Với Phương án B, phản xạ tương đối có thể vượt nhẹ 1.0 ở đốm sáng -> kẹp an toàn vào trần uint16
+        if option_b is None and np.any(stack[valid] * scale > 65535):
             rejected.append(dict(record, reason='common_scale_overflow; lower mosaicking.common_scale'))
             continue
         capture_day = _capture_day(path, capture)
@@ -147,9 +172,16 @@ def prepare_images(survey_dir: Path, output_dir: Path, metadata: dict, config: d
         records.append(record)
         print(f'Prepare RAW {number}/{len(raws)}: {path.name}', flush=True)
     report = {'raw_count': len(raws), 'prepared_count': len(records), 'rejected_count': len(rejected),
+              'gps_valid_count': len(positions), 'gps_filtered_count': len(gps_filtered),
+              'gps_filtered_images': gps_filtered,
               'records': records, 'rejected': rejected, 'scale': scale,
-              'units': 'relative_signal', 'settings': settings,
-              'analysis_eligibility': {'absolute_reflectance': False, 'cross_survey_comparison': False},
+              'units': 'relative_signal', 'signal_type': 'relative_signal',
+              'reference_type': 'tu-che' if option_b is not None else 'none_experimental',
+              'option_b_calibration': option_b,
+              'settings': settings,
+              'analysis_eligibility': {'absolute_reflectance': False,
+                                       'cross_survey_comparison': option_b is not None,
+                                       'reference_panel_normalized': option_b is not None},
               'capture_days': sorted(capture_days),
               'capture_day_consistency': 'verified_single_day' if records and all(record['capture_day'] is not None for record in records) else 'unverified',
               'warnings': [] if records and all(record['capture_day'] is not None for record in records) else ['Capture day is missing for some usable images; survey/flight consistency needs verification from Group A'],

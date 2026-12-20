@@ -120,24 +120,35 @@ def _gps_from_exif(path: Path) -> dict | None:
         return None
 
 
-def _write_positions(images: list[Path], supplied: dict | None, destination: Path) -> None:
+def _write_positions(
+    images: list[Path],
+    supplied: dict | None,
+    destination: Path,
+    *,
+    skip_invalid_gps: bool = False,
+) -> list[str]:
+    """Ghi file geo.txt cho ODM; tự động bỏ qua ảnh lỗi/thiếu GPS nếu vẫn đủ >= 3 vị trí hợp lệ."""
+    from agriscan.calibration.option_b import is_valid_gps
+
     lines = ["EPSG:4326"]
     unique = set()
+    skipped: list[str] = []
     for path in images:
         position = (supplied or {}).get(path.name) or _gps_from_exif(path)
-        if not isinstance(position, dict):
-            raise ODMError(f"{path.name}: thiếu GPS camera. Cần GPS của nhóm A hoặc GCP; không tự bịa tọa độ.",
-                           code="gps_missing")
-        try:
-            longitude = float(position.get("longitude", position.get("lon")))
-            latitude = float(position.get("latitude", position.get("lat")))
-            altitude = float(position.get("altitude", position.get("alt")))
-        except (TypeError, ValueError) as exc:
-            raise ODMError(f"{path.name}: GPS cần longitude, latitude, altitude theo WGS84.", code="gps_invalid") from exc
-        if (not all(math.isfinite(v) for v in (longitude, latitude, altitude)) or
-                not -180 <= longitude <= 180 or not -90 <= latitude <= 90 or
-                longitude == latitude == 0):
-            raise ODMError(f"{path.name}: GPS ngoài giới hạn hoặc bằng (0, 0).", code="gps_invalid")
+        valid_gps, reason = is_valid_gps(position, vietnam_bounds=None)
+        if not valid_gps:
+            if skip_invalid_gps:
+                skipped.append(f"{path.name} ({reason})")
+                continue
+            if reason == "missing_gps":
+                raise ODMError(f"{path.name}: thiếu GPS camera. Cần GPS của nhóm A hoặc GCP; không tự bịa tọa độ.",
+                               code="gps_missing")
+            raise ODMError(f"{path.name}: lỗi GPS camera ({reason}); không tự bịa tọa độ.",
+                           code="gps_invalid")
+        assert isinstance(position, dict)
+        longitude = float(position.get("longitude", position.get("lon")))  # type: ignore[arg-type]
+        latitude = float(position.get("latitude", position.get("lat")))  # type: ignore[arg-type]
+        altitude = float(position.get("altitude", position.get("alt", 0.0)))
         unique.add((round(longitude, 9), round(latitude, 9)))
         values = [path.name, f"{longitude:.10f}", f"{latitude:.10f}", f"{altitude:.4f}"]
         angles = [position.get(key) for key in ("yaw", "pitch", "roll")]
@@ -150,6 +161,7 @@ def _write_positions(images: list[Path], supplied: dict | None, destination: Pat
     if len(unique) < 3:
         raise ODMError("Cần ít nhất 3 vị trí camera khác nhau để ghép có tọa độ.", code="gps_degenerate")
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return skipped
 
 
 def _runtime_check(runtime: str) -> None:
