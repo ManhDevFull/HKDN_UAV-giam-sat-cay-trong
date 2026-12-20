@@ -29,8 +29,8 @@ export default function MapLayerControl({
           />
           <span>
             Lớp ảnh Orthomosaic{' '}
-            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : orthomosaicStatus === 'PREVIEW' ? 'preview' : 'demo'}`}>
-              {orthomosaicStatus === 'LIVE' ? 'LIVE' : orthomosaicStatus === 'PREVIEW' ? 'XEM TRƯỚC' : 'DEMO'}
+            <span className={`badge-inline ${orthomosaicStatus === 'LIVE' ? 'live' : orthomosaicStatus === 'PREVIEW' ? 'preview' : orthomosaicStatus === 'NONE' ? 'none' : 'demo'}`}>
+              {orthomosaicStatus === 'LIVE' ? 'LIVE' : orthomosaicStatus === 'PREVIEW' ? 'XEM TRƯỚC' : orthomosaicStatus === 'NONE' ? 'CHƯA CÓ' : 'DEMO'}
             </span>
           </span>
         </label>
@@ -61,8 +61,8 @@ export default function MapLayerControl({
         />
         <span>
           Cảnh báo sàng lọc{' '}
-          <span className={`badge-inline ${alertsStatus === 'LIVE' ? 'live' : 'demo'}`}>
-            {alertsStatus}
+          <span className={`badge-inline ${alertsStatus === 'LIVE' ? 'live' : alertsStatus === 'NONE' ? 'none' : 'demo'}`}>
+            {alertsStatus === 'NONE' ? 'CHƯA CÓ' : alertsStatus}
           </span>
         </span>
       </label>

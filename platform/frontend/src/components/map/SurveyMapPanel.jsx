@@ -19,8 +19,9 @@ import { alertService } from '../../services/alertService';
  *   plot          - plot object (for boundary bounds & orthomosaic fallback)
  *   label         - 'A' | 'B' - badge shown on the panel header
  *   opacity       - orthomosaic opacity (0..1)
- *   showPlots     - render plot boundary layer
- *   showAlerts    - render alert layer
+ *   showPlots       - render plot boundary layer
+ *   showOrthomosaic - render orthomosaic/preview layer
+ *   showAlerts      - render alert layer
  *   focusTarget   - external focus target {id, alertCode, bounds, center, tick}
  *   onFocusChange - callback (focusTarget) => void when user jumps to an alert
  *   timeline      - optional React node (discrete time slider) rendered between
@@ -33,17 +34,19 @@ export default function SurveyMapPanel({
   label = 'A',
   opacity = 0.85,
   showPlots = true,
+  showOrthomosaic = true,
   showAlerts = true,
   focusTarget = null,
   onFocusChange = () => {},
   onSurveyReady = () => {},
+  onMapReady = () => {},
   timeline = null,
   panelClass = '',
 }) {
   const [survey, setSurvey] = useState(null);
   const [alertsGeoJson, setAlertsGeoJson] = useState(null);
   const [surveyAlerts, setSurveyAlerts] = useState([]);
-  const [isDemo, setIsDemo] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [internalFocusTarget, setInternalFocusTarget] = useState(focusTarget);
 
   // Mirror external focusTarget into internal state (so AgriMapContainer reacts)
@@ -51,7 +54,7 @@ export default function SurveyMapPanel({
     setInternalFocusTarget(focusTarget);
   }, [focusTarget]);
 
-  // Load survey metadata + alerts GeoJSON when surveyId changes
+  // Load survey metadata, full results (for orthoPreviewUrl/bounds), and alerts when surveyId changes
   useEffect(() => {
     let cancelled = false;
 
@@ -59,38 +62,41 @@ export default function SurveyMapPanel({
       setSurvey(null);
       setAlertsGeoJson(null);
       setSurveyAlerts([]);
-      setIsDemo(false);
+      setErrorMsg('');
       return () => {
         cancelled = true;
       };
     }
 
-    surveyService
-      .getById(surveyId)
-      .then((res) => {
-        if (!cancelled) {
-          setSurvey(res);
-          setIsDemo(false);
-          onSurveyReady(res);
+    setErrorMsg('');
+    Promise.all([
+      surveyService.getById(surveyId),
+      surveyService.getResults(surveyId).catch(() => null),
+    ])
+      .then(async ([meta, results]) => {
+        if (cancelled) return;
+        const merged = results ? { ...meta, ...results } : meta;
+        setSurvey(merged);
+        onSurveyReady(merged);
+
+        if (results?.alertsDownloadUrl) {
+          try {
+            const geojson = await surveyService.getAlertsGeoJson(surveyId);
+            if (!cancelled) setAlertsGeoJson(geojson);
+          } catch {
+            if (!cancelled) setAlertsGeoJson(null);
+          }
+        } else {
+          setAlertsGeoJson(null);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
           setSurvey(null);
-          setIsDemo(false);
+          setAlertsGeoJson(null);
+          setErrorMsg(err.message || 'Không thể tải dữ liệu đợt khảo sát.');
           onSurveyReady(null);
         }
-      });
-
-    surveyService
-      .getAlertsGeoJson(surveyId)
-      .then((geojson) => {
-        if (!cancelled && geojson) {
-          setAlertsGeoJson(geojson);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setAlertsGeoJson(null);
       });
 
     alertService
@@ -122,10 +128,16 @@ export default function SurveyMapPanel({
   const isPreviewOnly = Boolean(
     orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo && orthomosaicSource.preview
   );
-  const orthoStatus = orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo
-    ? isPreviewOnly ? 'PREVIEW' : 'LIVE'
-    : 'DEMO';
-  const alertsStatus = alertsGeoJson && !isSyntheticDemo ? 'LIVE' : 'DEMO';
+  const orthoStatus = isSyntheticDemo
+    ? 'DEMO'
+    : orthomosaicSource && !orthomosaicSource.isDemo
+      ? isPreviewOnly ? 'PREVIEW' : 'LIVE'
+      : 'NONE';
+  const alertsStatus = isSyntheticDemo
+    ? 'DEMO'
+    : alertsGeoJson
+      ? 'LIVE'
+      : 'NONE';
 
   const handleAlertJump = (alert) => {
     const next = {
@@ -149,22 +161,30 @@ export default function SurveyMapPanel({
         {selectedSurvey && (
           <>
             <strong className="panel-survey-code">{selectedSurvey.surveyCode}</strong>
-            <span className={`badge-inline ${alertsStatus === 'LIVE' ? 'live' : 'demo'}`}>
-              {alertsStatus}
+            <span className={`badge-inline ${orthoStatus === 'LIVE' ? 'live' : orthoStatus === 'PREVIEW' ? 'preview' : orthoStatus === 'NONE' ? 'none' : 'demo'}`}>
+              {orthoStatus === 'LIVE' ? 'LIVE' : orthoStatus === 'PREVIEW' ? 'XEM TRƯỚC' : orthoStatus === 'NONE' ? 'CHƯA CÓ' : 'DEMO'}
             </span>
           </>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="demo-banner" style={{ background: '#fee2e2', borderColor: '#ef4444', color: '#991b1b', marginBottom: 8 }}>
+          {errorMsg}
+        </div>
+      )}
 
       {/* Optional per-panel discrete time slider (compare mode) */}
       {timeline}
 
       <AgriMapContainer
         plots={visiblePlots}
+        focusBounds={selectedSurvey?.orthomosaicBounds || null}
         focusTarget={internalFocusTarget}
+        onMapReady={onMapReady}
       >
         <OrthomosaicLayer
-          visible={true}
+          visible={showOrthomosaic}
           survey={selectedSurvey}
           plot={plot}
           opacity={opacity}
@@ -194,7 +214,7 @@ export default function SurveyMapPanel({
               ? isSyntheticDemo ? 'Đang hiển thị từ Server (DEMO/MOCK)'
                 : isPreviewOnly ? 'Xem trước (PREVIEW)'
                 : 'Đang hiển thị từ Server (LIVE)'
-              : 'Chưa có file ảnh — lớp DEMO'}
+              : 'Chưa có file ảnh từ Server'}
           </span>
           <span>
             <strong>Cảnh báo:</strong> {surveyAlerts.length}

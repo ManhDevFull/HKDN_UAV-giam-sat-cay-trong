@@ -24,6 +24,15 @@ function formatDateTime(iso) {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('vi-VN');
 }
 
+function toLocalDateTimeValue(isoOrLocal) {
+  if (!isoOrLocal) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(isoOrLocal)) return isoOrLocal;
+  const d = new Date(isoOrLocal);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function getStatusClass(status) {
   switch ((status || '').toUpperCase()) {
     case 'COMPLETED':
@@ -75,19 +84,20 @@ export default function SurveysPage() {
 
   const handleUpdateSurvey = async (e) => {
     e.preventDefault();
+    setError('');
+    const targetId = editingSurvey.surveyId || editingSurvey.id;
     try {
-      // Đảm bảo ID được truyền đúng
-      await surveyService.update(editingSurvey.id, {
-        operator: editingSurvey.operator,
-        cameraFilter: editingSurvey.cameraFilter,
-        startedAt: editingSurvey.startedAt,
-        endedAt: editingSurvey.endedAt,
+      await surveyService.update(targetId, {
+        operator: editingSurvey.operator || null,
+        cameraFilter: editingSurvey.cameraFilter || null,
+        startedAt: editingSurvey.startedAt ? new Date(editingSurvey.startedAt).toISOString() : null,
+        endedAt: editingSurvey.endedAt ? new Date(editingSurvey.endedAt).toISOString() : null,
       });
       setNotice('Đã cập nhật thông tin đợt khảo sát.');
       setEditingSurvey(null);
       await loadSurveys(filterPlotId, filterStatus);
-      if (selectedResults?.id === editingSurvey.id) {
-        const res = await surveyService.getResults(editingSurvey.id);
+      if ((selectedResults?.surveyId || selectedResults?.id) === targetId) {
+        const res = await surveyService.getResults(targetId);
         setSelectedResults(res);
       }
     } catch (err) {
@@ -97,22 +107,30 @@ export default function SurveysPage() {
 
   const loadSurveys = async (plotId = filterPlotId, status = filterStatus) => {
     setLoading(true);
+    setError('');
     try {
       const res = await surveyService.list({ plotId, status, size: 50 });
       setSurveys(res.items);
       setIsDemo(res.isDemo);
+    } catch (err) {
+      setError(err.message || 'Không thể tải danh sách đợt khảo sát từ Backend.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    plotService.list({ size: 50 }).then((res) => {
-      setPlots(res.items);
-      if (res.items.length > 0) {
-        setForm((prev) => ({ ...prev, plotId: prev.plotId || res.items[0].id }));
-      }
-    });
+    plotService
+      .list({ size: 50 })
+      .then((res) => {
+        setPlots(res.items);
+        if (res.items.length > 0) {
+          setForm((prev) => ({ ...prev, plotId: prev.plotId || res.items[0].id }));
+        }
+      })
+      .catch((err) => {
+        setError(err.message || 'Không thể tải danh sách vùng trồng.');
+      });
   }, []);
 
   useEffect(() => {
@@ -257,6 +275,9 @@ export default function SurveysPage() {
         return;
       }
       setSelectedResults(res);
+    } catch (err) {
+      setError(err.message || 'Không thể tải chi tiết kết quả đợt khảo sát.');
+      setSelectedResults(null);
     } finally {
       setLoadingResults(false);
     }
@@ -1026,7 +1047,7 @@ export default function SurveysPage() {
                   <span>Thời gian bắt đầu</span>
                   <input
                     type="datetime-local"
-                    value={editingSurvey.startedAt ? new Date(editingSurvey.startedAt).toISOString().slice(0, 16) : ''}
+                    value={toLocalDateTimeValue(editingSurvey.startedAt)}
                     onChange={(e) => setEditingSurvey({ ...editingSurvey, startedAt: e.target.value })}
                   />
                 </label>
@@ -1034,7 +1055,7 @@ export default function SurveysPage() {
                   <span>Thời gian kết thúc</span>
                   <input
                     type="datetime-local"
-                    value={editingSurvey.endedAt ? new Date(editingSurvey.endedAt).toISOString().slice(0, 16) : ''}
+                    value={toLocalDateTimeValue(editingSurvey.endedAt)}
                     onChange={(e) => setEditingSurvey({ ...editingSurvey, endedAt: e.target.value })}
                   />
                 </label>

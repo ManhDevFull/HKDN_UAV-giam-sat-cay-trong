@@ -1,0 +1,11 @@
+{
+  "type": "FeatureCollection",
+  "features": [],
+  "metadata": {
+    "survey_id": "survey_2026-12-18_lagai_bo2",
+    "plot_id": "plot-lagai-01",
+    "coordinate_reference_system": "EPSG:4326",
+    "evidence_type": "screening",
+    "threshold_status": "experimental"
+  }
+}

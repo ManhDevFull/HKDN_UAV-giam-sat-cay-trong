@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { GeoJSON } from 'react-leaflet';
-import alertsDemoGeoJson from '../../mock/alerts.mock.geojson';
 
 const PLOT_STYLE = {
   color: '#16a34a',
@@ -104,8 +103,8 @@ export default function VectorFeatureLayer({
       })),
   };
 
-  const activeAlertsData = alertsGeoJson || alertsDemoGeoJson;
-  const showDemoTag = !alertsGeoJson || isSyntheticDemo;
+  const activeAlertsData = alertsGeoJson;
+  const showDemoTag = Boolean(isSyntheticDemo);
 
   const onEachPlot = (feature, layer) => {
     const { name, cropType, ownerName, areaM2, demoLabel } = feature.properties;
@@ -164,7 +163,7 @@ export default function VectorFeatureLayer({
 
       {showAlerts && activeAlertsData?.features?.length > 0 && (
         <GeoJSON
-          key={`alerts-${alertsGeoJson ? `live-${surveyId}-${activeAlertsData.features.length}` : 'demo'}-${focusedAlertCode || 'none'}`}
+          key={`alerts-live-${surveyId}-${activeAlertsData.features.length}-${focusedAlertCode || 'none'}`}
           data={activeAlertsData}
           style={(feature) => getAlertStyle(feature, focusedAlertCode)}
           onEachFeature={onEachAlert}

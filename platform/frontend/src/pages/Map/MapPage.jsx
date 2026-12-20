@@ -62,6 +62,7 @@ export default function MapPage() {
       : initialFocusUnit
   );
   const [isDemo, setIsDemo] = useState(false);
+  const [apiError, setApiError] = useState('');
 
   const [layers, setLayers] = useState({
     plots: true,
@@ -78,9 +79,11 @@ export default function MapPage() {
   // can be dragged to a different time point.
   const [timeA, setTimeA] = useState(initialTimeA ? Number(initialTimeA) : null);
   const [timeB, setTimeB] = useState(initialTimeB ? Number(initialTimeB) : null);
-  // Camera filter of each compared survey (filled via onSurveyReady from panels).
-  const [cameraFilterA, setCameraFilterA] = useState(null);
-  const [cameraFilterB, setCameraFilterB] = useState(null);
+  // Full merged survey metadata+results from compare panels (for accurate layer badges & camera check).
+  const [readySurveyA, setReadySurveyA] = useState(null);
+  const [readySurveyB, setReadySurveyB] = useState(null);
+  const cameraFilterA = readySurveyA?.cameraFilter || null;
+  const cameraFilterB = readySurveyB?.cameraFilter || null;
   // Leaflet map instances for pan/zoom sync in compare mode.
   const [mapSingle, setMapSingle] = useState(null);
   const [mapA, setMapA] = useState(null);
@@ -121,14 +124,20 @@ export default function MapPage() {
   }, [resizeMaps]);
 
   useEffect(() => {
-    plotService.list({ size: 50 }).then((res) => {
-      setPlots(res.items);
-      setIsDemo(res.isDemo);
-      if (res.items.length > 0) {
-        const hasRequested = initialPlotId && res.items.some((p) => p.id === initialPlotId);
-        setSelectedPlotId(hasRequested ? initialPlotId : res.items[0].id);
-      }
-    });
+    setApiError('');
+    plotService
+      .list({ size: 50 })
+      .then((res) => {
+        setPlots(res.items);
+        setIsDemo(res.isDemo);
+        if (res.items.length > 0) {
+          const hasRequested = initialPlotId && res.items.some((p) => p.id === initialPlotId);
+          setSelectedPlotId(hasRequested ? initialPlotId : res.items[0].id);
+        }
+      })
+      .catch((err) => {
+        setApiError(err.message || 'Không thể tải danh sách vùng trồng từ Backend.');
+      });
   }, [initialPlotId]);
 
   useEffect(() => {
@@ -139,48 +148,70 @@ export default function MapPage() {
       setSurveyBId('');
       return;
     }
-    surveyService.listByPlot(selectedPlotId).then((res) => {
-      setSurveys(res.items);
-      const hasRequestedSurvey =
-        initialSurveyId && res.items.some((s) => s.id === initialSurveyId);
-      setSelectedSurveyId(hasRequestedSurvey ? initialSurveyId : res.items[0]?.id || '');
-      // Pre-fill comparison selectors with the two most recent surveys of the plot.
-      const ordered = [...res.items].sort(
-        (a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0)
-      );
-      setSurveyAId(ordered[0]?.id || '');
-      setSurveyBId(ordered[1]?.id || '');
-    });
-  }, [selectedPlotId, initialSurveyId]);
+    surveyService
+      .listByPlot(selectedPlotId)
+      .then((res) => {
+        setSurveys(res.items);
+        const hasRequestedSurvey =
+          initialSurveyId && res.items.some((s) => s.id === initialSurveyId);
+        setSelectedSurveyId(hasRequestedSurvey ? initialSurveyId : res.items[0]?.id || '');
+        // Pre-fill comparison selectors with two distinct surveys (oldest A vs newest B, or respecting URL params).
+        const orderedAsc = [...res.items].sort(
+          (a, b) => new Date(a.startedAt || 0) - new Date(b.startedAt || 0)
+        );
+        const validA = initialSurveyA && res.items.some((s) => s.id === initialSurveyA)
+          ? initialSurveyA
+          : (orderedAsc[0]?.id || '');
+        const fallbackB = orderedAsc.find((s) => s.id !== validA)?.id || orderedAsc[orderedAsc.length - 1]?.id || '';
+        const validB = initialSurveyB && res.items.some((s) => s.id === initialSurveyB)
+          ? initialSurveyB
+          : fallbackB;
+        setSurveyAId(validA);
+        setSurveyBId(validB);
+      })
+      .catch((err) => {
+        setSurveys([]);
+        setApiError(err.message || 'Không thể tải danh sách đợt khảo sát.');
+      });
+  }, [selectedPlotId, initialSurveyId, initialSurveyA, initialSurveyB]);
 
-  // Single-survey data loading (unchanged behavior)
+  // Single-survey data loading
   useEffect(() => {
     let cancelled = false;
-    if (!selectedSurveyId || selectedSurveyId.startsWith('demo-')) {
+    if (!selectedSurveyId) {
       setSurveyResults(null);
       setAlertsGeoJson(null);
-      alertService.list({ size: 50 }).then((res) => {
-        if (!cancelled) {
-          setSurveyAlerts(res.items);
-        }
-      });
+      setSurveyAlerts([]);
       return () => {
         cancelled = true;
       };
     }
 
-    surveyService.getResults(selectedSurveyId).then(async (res) => {
-      if (cancelled) return;
-      setSurveyResults(res);
-      if (res?.alertsDownloadUrl) {
-        const geojson = await surveyService.getAlertsGeoJson(selectedSurveyId);
-        if (!cancelled) {
-          setAlertsGeoJson(geojson);
+    surveyService
+      .getResults(selectedSurveyId)
+      .then(async (res) => {
+        if (cancelled) return;
+        setSurveyResults(res);
+        if (res?.alertsDownloadUrl) {
+          try {
+            const geojson = await surveyService.getAlertsGeoJson(selectedSurveyId);
+            if (!cancelled) {
+              setAlertsGeoJson(geojson);
+            }
+          } catch {
+            if (!cancelled) setAlertsGeoJson(null);
+          }
+        } else {
+          setAlertsGeoJson(null);
         }
-      } else {
-        setAlertsGeoJson(null);
-      }
-    });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSurveyResults(null);
+          setAlertsGeoJson(null);
+          setApiError(err.message || 'Không thể tải kết quả bản đồ của đợt khảo sát.');
+        }
+      });
 
     alertService
       .list({ surveyId: selectedSurveyId, size: 50 })
@@ -240,11 +271,16 @@ export default function MapPage() {
   const isPreviewOnly = Boolean(
     orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo && orthomosaicSource.preview
   );
-  const orthoStatus =
-    orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo
+  const orthoStatus = isSyntheticDemo
+    ? 'DEMO'
+    : orthomosaicSource && !orthomosaicSource.isDemo
       ? isPreviewOnly ? 'PREVIEW' : 'LIVE'
-      : 'DEMO';
-  const alertsStatus = alertsGeoJson && !isSyntheticDemo ? 'LIVE' : 'DEMO';
+      : 'NONE';
+  const alertsStatus = isSyntheticDemo
+    ? 'DEMO'
+    : alertsGeoJson
+      ? 'LIVE'
+      : 'NONE';
 
   /* ------------------------------------------------------------------ */
   /* Time extent + per-survey-at-time helpers (shared by both modes)    */
@@ -458,20 +494,27 @@ export default function MapPage() {
       );
     }
 
-    const surveyA = surveys.find((s) => s.id === surveyAId) || null;
-    const surveyB = surveys.find((s) => s.id === surveyBId) || null;
+    const surveyA = readySurveyA || surveys.find((s) => s.id === surveyAId) || null;
+    const surveyB = readySurveyB || surveys.find((s) => s.id === surveyBId) || null;
 
     const cameraMismatch =
       cameraFilterA && cameraFilterB && cameraFilterA !== cameraFilterB;
 
     // Layer statuses for the compare view (both panels share one `layers`
-    // state, so one MapLayerControl drives both maps at once). Any demo or
-    // synthetic survey on either side → DEMO badge, mirroring the panels.
-    const compareIsDemo = [surveyA, surveyB].some(
-      (s) => !s || s.syntheticDemo || s.demoLabel
-    );
-    const compareOrthoStatus = compareIsDemo ? 'DEMO' : 'LIVE';
-    const compareAlertsStatus = compareIsDemo ? 'DEMO' : 'LIVE';
+    // state, so one MapLayerControl drives both maps at once).
+    const compareIsSynthetic = [surveyA, surveyB].some((s) => Boolean(s?.syntheticDemo));
+    const hasOrthoA = Boolean(surveyA?.orthoPreviewUrl || surveyA?.orthomosaicUrl || surveyA?.ndviPreviewUrl || surveyA?.orthoPreviewPath);
+    const hasOrthoB = Boolean(surveyB?.orthoPreviewUrl || surveyB?.orthomosaicUrl || surveyB?.ndviPreviewUrl || surveyB?.orthoPreviewPath);
+    const compareOrthoStatus = compareIsSynthetic
+      ? 'DEMO'
+      : hasOrthoA && hasOrthoB
+        ? [surveyA, surveyB].some((s) => s?.orthoPreviewUrl || s?.orthoPreviewPath) ? 'PREVIEW' : 'LIVE'
+        : 'NONE';
+    const compareAlertsStatus = compareIsSynthetic
+      ? 'DEMO'
+      : [surveyA, surveyB].some((s) => Boolean(s?.alertsDownloadUrl) || s?.processingStatus === 'COMPLETED')
+        ? 'LIVE'
+        : 'NONE';
 
     return (
       <div>
@@ -544,11 +587,12 @@ export default function MapPage() {
               plot={selectedPlot}
               opacity={orthomosaicOpacity}
               showPlots={layers.plots}
+              showOrthomosaic={layers.orthomosaic}
               showAlerts={layers.alerts}
               label="A"
               panelClass="compare-panel-a"
               onMapReady={setMapA}
-              onSurveyReady={(s) => setCameraFilterA(s?.cameraFilter || null)}
+              onSurveyReady={setReadySurveyA}
               timeline={
                 <SurveyTimelineSlider
                   surveys={sortedSurveysAsc}
@@ -565,11 +609,12 @@ export default function MapPage() {
               plot={selectedPlot}
               opacity={orthomosaicOpacity}
               showPlots={layers.plots}
+              showOrthomosaic={layers.orthomosaic}
               showAlerts={layers.alerts}
               label="B"
               panelClass="compare-panel-b"
               onMapReady={setMapB}
-              onSurveyReady={(s) => setCameraFilterB(s?.cameraFilter || null)}
+              onSurveyReady={setReadySurveyB}
               timeline={
                 <SurveyTimelineSlider
                   surveys={sortedSurveysAsc}
@@ -603,6 +648,11 @@ export default function MapPage() {
   /* ================= SINGLE-SURVEY MODE (original behavior) ================= */
   return (
     <div>
+      {apiError && (
+        <div className="demo-banner" style={{ background: '#fee2e2', borderColor: '#ef4444', color: '#991b1b', marginBottom: 12 }}>
+          {apiError}
+        </div>
+      )}
       <div className="page-header" style={{ flexWrap: 'wrap' }}>
         <div>
           <h2>Bản đồ giám sát &amp; Lớp ảnh Orthomosaic</h2>
@@ -646,11 +696,22 @@ export default function MapPage() {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => {
+                const nextA = sortedSurveysAsc[0]?.id || selectedSurveyId || '';
+                const nextB =
+                  (selectedSurveyId && selectedSurveyId !== nextA
+                    ? selectedSurveyId
+                    : sortedSurveysAsc.find((s) => s.id !== nextA)?.id) || '';
+                const tA = sortedSurveysAsc.find((s) => s.id === nextA)?.startedAt;
+                const tB = sortedSurveysAsc.find((s) => s.id === nextB)?.startedAt;
+                const msA = tA ? new Date(tA).getTime() : '';
+                const msB = tB ? new Date(tB).getTime() : '';
+                setSurveyAId(nextA);
+                setSurveyBId(nextB);
+                setTimeA(msA || null);
+                setTimeB(msB || null);
                 setMode(MODE_COMPARE);
                 navigate(
-                  `?mode=compare&plotId=${selectedPlotId || ''}&surveyA=${
-                    selectedSurveyId || ''
-                  }&surveyB=&timeA=${timeA || ''}&timeB=${timeA || ''}`
+                  `?mode=compare&plotId=${selectedPlotId || ''}&surveyA=${nextA}&surveyB=${nextB}&timeA=${msA}&timeB=${msB}`
                 );
               }}
             >
@@ -804,7 +865,7 @@ export default function MapPage() {
                 : isPreviewOnly
                   ? 'Xem ảnh xem trước (PREVIEW) — ảnh bản đồ đầy đủ chưa sẵn sàng'
                   : 'Đang hiển thị từ Server (LIVE)'
-              : 'Chưa có file ảnh web từ Server — đang hiển thị lớp DEMO'}
+              : 'Chưa có file ảnh web từ Server'}
           </span>
         </div>
       )}

@@ -31,9 +31,14 @@ export default function PlotsPage() {
   });
 
   const loadPlots = async (search = keyword) => {
-    const res = await plotService.list({ keyword: search });
-    setPlots(res.items);
-    setIsDemo(res.isDemo);
+    setError('');
+    try {
+      const res = await plotService.list({ keyword: search });
+      setPlots(res.items);
+      setIsDemo(res.isDemo);
+    } catch (err) {
+      setError(err.message || 'Không thể tải danh sách vùng trồng từ Backend.');
+    }
   };
 
   useEffect(() => {

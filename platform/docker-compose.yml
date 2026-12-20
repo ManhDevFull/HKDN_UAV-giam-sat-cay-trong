@@ -45,10 +45,12 @@ services:
       DB_URL: ${DB_URL}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5174}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
       STORAGE_ROOT: /app/storage
+      SEED_DATA_DIR: /app/seed-data
     volumes:
       - ./storage:/app/storage
+      - ./seed-data:/app/seed-data:ro
     ports:
       - "8080:8080"
 

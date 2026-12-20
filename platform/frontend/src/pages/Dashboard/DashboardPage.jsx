@@ -7,15 +7,23 @@ export default function DashboardPage() {
   const [plots, setPlots] = useState([]);
   const [alertCount, setAlertCount] = useState(0);
   const [isDemo, setIsDemo] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    plotService.list({ size: 50 }).then((res) => {
-      setPlots(res.items);
-      setIsDemo(res.isDemo);
-    });
-    alertService.list({ size: 1 }).then((res) => {
-      setAlertCount(res.total);
-    });
+    setError('');
+    plotService
+      .list({ size: 50 })
+      .then((res) => {
+        setPlots(res.items);
+        setIsDemo(res.isDemo);
+      })
+      .catch((err) => setError(err.message || 'Không thể kết nối Backend API.'));
+    alertService
+      .list({ size: 1 })
+      .then((res) => {
+        setAlertCount(res.total);
+      })
+      .catch((err) => setError((prev) => prev || err.message || 'Không thể tải danh sách cảnh báo.'));
   }, []);
 
   const totalAreaHa =
@@ -29,6 +37,12 @@ export default function DashboardPage() {
           Mở bản đồ giám sát
         </Link>
       </div>
+
+      {error && (
+        <div className="demo-banner" style={{ background: '#fee2e2', borderColor: '#ef4444', color: '#991b1b' }}>
+          <strong>Lỗi kết nối API:</strong> {error}
+        </div>
+      )}
 
       {isDemo && (
         <div className="demo-banner">
