@@ -5,7 +5,6 @@ import VectorFeatureLayer from './VectorFeatureLayer';
 import OrthomosaicLayer, { resolveOrthomosaicSource } from './OrthomosaicLayer';
 import { surveyService } from '../../services/surveyService';
 import { alertService } from '../../services/alertService';
-import demoSurveys from '../../mock/surveys.mock.json';
 
 /**
  * SurveyMapPanel - Encapsulated map view for a single survey.
@@ -66,44 +65,33 @@ export default function SurveyMapPanel({
       };
     }
 
-    const loadDemoSurvey = () => {
-      const demo = demoSurveys.find((s) => s.id === surveyId);
-      if (!demo) {
-        setSurvey(null);
-        setIsDemo(false);
-        return;
-      }
-      setSurvey(demo);
-      setIsDemo(true);
-      onSurveyReady(demo);
-    };
+    surveyService
+      .getById(surveyId)
+      .then((res) => {
+        if (!cancelled) {
+          setSurvey(res);
+          setIsDemo(false);
+          onSurveyReady(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSurvey(null);
+          setIsDemo(false);
+          onSurveyReady(null);
+        }
+      });
 
-    if (surveyId.startsWith('demo-')) {
-      loadDemoSurvey();
-    } else {
-      surveyService
-        .getById(surveyId)
-        .then((res) => {
-          if (!cancelled) {
-            setSurvey(res);
-            setIsDemo(Boolean(res.demoLabel));
-            onSurveyReady(res);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSurvey(null);
-            setIsDemo(false);
-            onSurveyReady(null);
-          }
-        });
-    }
-
-    surveyService.getAlertsGeoJson(surveyId).then((geojson) => {
-      if (!cancelled && geojson) {
-        setAlertsGeoJson(geojson);
-      }
-    });
+    surveyService
+      .getAlertsGeoJson(surveyId)
+      .then((geojson) => {
+        if (!cancelled && geojson) {
+          setAlertsGeoJson(geojson);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAlertsGeoJson(null);
+      });
 
     alertService
       .list({ surveyId: surveyId, size: 50 })

@@ -21,6 +21,7 @@ public class StorageService {
 
     public static final long MAX_STANDARD_FILE_SIZE_BYTES = 10L * 1024 * 1024;
     private static final Set<String> RASTER_EXTENSIONS = Set.of(".tif", ".tiff");
+    private static final List<String> FIELD_CHECK_IMAGE_EXTENSIONS = List.of(".jpg", ".jpeg", ".png", ".webp");
 
     private final Path rootLocation;
     private final FileMagicValidator fileMagicValidator;
@@ -143,6 +144,81 @@ public class StorageService {
             throw new BadRequestException("File '" + label + "' exceeds maximum allowed size of 10MB");
         }
         fileMagicValidator.validate(file, extension);
+    }
+
+    public String storeFieldCheckImage(UUID alertId, MultipartFile file) {
+        if (alertId == null) {
+            throw new BadRequestException("alertId is required for field check image storage");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestException("Uploaded field check image must not be empty");
+        }
+
+        String extension = validateAndResolveExtension(
+                file.getOriginalFilename(),
+                FIELD_CHECK_IMAGE_EXTENSIONS,
+                "image"
+        );
+        validateFileSizeAndMagic(file, extension, "image");
+
+        String storedName = UUID.randomUUID() + extension;
+        Path dir = resolveFieldCheckDirectory(alertId);
+        Path targetFile = dir.resolve(storedName).normalize();
+        if (!targetFile.startsWith(dir)) {
+            throw new BadRequestException("Invalid target storage path");
+        }
+
+        try {
+            Files.createDirectories(dir);
+            try (InputStream inputStream = file.getInputStream()) {
+                Files.copy(inputStream, targetFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return "field-checks/" + alertId + "/" + storedName;
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to store field check image", ex);
+        }
+    }
+
+    public Resource loadRelativeFileAsResource(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new ResourceNotFoundException("File path is empty");
+        }
+        Path resolved = rootLocation.resolve(relativePath).normalize();
+        if (!resolved.startsWith(rootLocation)) {
+            throw new BadRequestException("Invalid file path");
+        }
+        if (!Files.isRegularFile(resolved) || !Files.isReadable(resolved)) {
+            throw new ResourceNotFoundException("Stored file not found: " + resolved.getFileName());
+        }
+        try {
+            Resource resource = new UrlResource(resolved.toUri());
+            if (!resource.exists() || !resource.isReadable()) {
+                throw new ResourceNotFoundException("Stored file is not readable");
+            }
+            return resource;
+        } catch (MalformedURLException ex) {
+            throw new IllegalStateException("Could not load file resource", ex);
+        }
+    }
+
+    public String detectImageMediaType(String relativePath) {
+        if (relativePath == null) return "application/octet-stream";
+        String lower = relativePath.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        return "application/octet-stream";
+    }
+
+    private Path resolveFieldCheckDirectory(UUID alertId) {
+        Path dir = rootLocation
+                .resolve("field-checks")
+                .resolve(alertId.toString())
+                .normalize();
+        if (!dir.startsWith(rootLocation)) {
+            throw new BadRequestException("Invalid field check storage directory");
+        }
+        return dir;
     }
 
     private Path resolveSurveyDirectory(UUID plotId, UUID surveyId) {
