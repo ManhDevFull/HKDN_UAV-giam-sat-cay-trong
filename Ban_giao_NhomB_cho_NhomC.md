@@ -121,3 +121,35 @@ Toàn bộ file mẫu hợp lệ sẽ nằm trong `processing/output/demo-for-gr
 - [ ] `maps/grid.geojson` và `alerts/alerts.geojson` hợp lệ chuẩn `EPSG:4326`, không có `geometry` rỗng hoặc `NaN`.
 - [ ] Backend Nhóm C import thành công không lỗi và khớp 100% số lượng `analysis_units`, `index_values`, `alerts`.
 - [ ] Mở đối chiếu vị trí `ndvi.tif` và `alerts.geojson` giữa **QGIS** và **Web bản đồ Nhóm C** khớp đúng tọa độ.
+
+---
+
+## 6. Gói dữ liệu khảo sát thật đã chạy sẵn bàn giao Nhóm C (Cập nhật 20/12/2026)
+
+Nhóm B đã viết script tự động `processing/scripts/export_handover_nhomc.py` để chuyển Orthomosaic thật ghép từ OpenDroneMap (Lab 5) qua pipeline `agriscan.pipeline.runner.analyze_existing` và sinh đủ **100% file theo API `POST /api/surveys/{surveyId}/processing-results`** của Nhóm C:
+- `maps/orthomosaic.tif` (`orthomosaic`) + **`maps/ortho_preview.png`** (`orthoPreview` — RGBA nền trong suốt cho Leaflet)
+- `maps/ndvi.tif` (`ndvi`) + `maps/ndvi_preview.png` (`ndviPreview`) + `maps/vegetation_mask.tif` (`vegetationMask`)
+- `maps/grid.geojson` (`grid`, `EPSG:4326`) + `maps/statistics.json` & `.csv` (`statistics`)
+- `alerts/alerts.geojson` (`alerts`, `EPSG:4326`) + `alerts/alerts.csv`
+- **`plot_boundary.geojson`** (`EPSG:4326` Polygon để tạo vùng trồng `POST /api/plots`)
+- `summary.json` (`processingReport`, `synthetic: false`) + `manifest.json` (kèm `wgs84_bounds`)
+
+| Gói bàn giao cục bộ (`processing/output/`) | Mã khảo sát (`survey_id`) | Mã vùng (`plot_id`) | Đối tượng & ngày chụp | Ô lưới | Cảnh báo |
+|---|---|---|---|---:|---:|
+| `handover_nhomc_bo2_lagai/` | `survey_2026-12-18_lagai_bo2` | `plot-lagai-01` | **Cây lá gai** — Đợt 1 (`18/12`, `RGN`) | `660` | `0` |
+| `handover_nhomc_bo3_lagai/` | `survey_2026-12-19_lagai_bo3` | `plot-lagai-01` | **Cây lá gai** — Đợt 2 (`19/12`, `RGN`, cùng Plot với Bộ 2 để test thanh trượt thời gian & so sánh 2 đợt) | `270` | `0` |
+| `handover_nhomc_bo4_saidat/` | `survey_2026-12-19_saidat_bo4` | `plot-saidat-01` | **Cây sài đất** (`19/12`, `RGN`, `50/50` ảnh ODM, `0%` cháy sáng) | `110` | `1` |
+
+**Lệnh tái tạo lại gói bàn giao cho Nhóm C:**
+```powershell
+cd processing
+.venv\Scripts\python.exe scripts/export_handover_nhomc.py `
+  --odm-ortho ..\BaiLab\Lab5\outputs4\odm\no_gcp\odm_orthophoto\odm_orthophoto.tif `
+  --survey-id survey_2026-12-19_saidat_bo4 `
+  --plot-id plot-saidat-01 `
+  --plot-name "Vườn cây sài đất (ngoài trời nắng)" `
+  --crop-type "Cây sài đất" `
+  --output output/handover_nhomc_bo4_saidat
+```
+
+*(Lưu ý: Do `processing/output/` chứa ảnh GeoTIFF nặng nên nằm trong `.gitignore`; Nhóm B nén 3 thư mục `handover_nhomc_bo2_lagai/`, `handover_nhomc_bo3_lagai/` và `handover_nhomc_bo4_saidat/` gửi qua Google Drive cho Nhóm C import trực tiếp vào Backend/Web.)*
