@@ -427,3 +427,194 @@ body {
   background: #ffffff;
   font-size: 0.82rem;
 }
+
+/* ===== SurveyMapPanel ===== */
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #e5e7eb;
+}
+
+.panel-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.panel-label.label-a {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.panel-label.label-b {
+  background: #fce7f3;
+  color: #9d174d;
+}
+
+.panel-survey-code {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.panel-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  color: #4b5563;
+  margin-bottom: 8px;
+}
+
+.panel-alerts {
+  margin-top: 8px;
+}
+
+.panel-alerts-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.panel-alerts-header strong {
+  font-size: 0.85rem;
+  color: #111827;
+}
+
+.compact-table {
+  font-size: 0.82rem;
+}
+
+.compact-table th,
+.compact-table td {
+  padding: 6px 10px;
+}
+
+/* ===== Comparison container ===== */
+.compare-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  height: calc(100vh - 330px);
+  min-height: 520px;
+  margin-bottom: 12px;
+}
+
+.compare-divider {
+  width: 1px;
+  background: #d1d5db;
+  align-self: stretch;
+  position: relative;
+}
+
+.compare-divider::after {
+  content: '↔';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  color: #6b7280;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
+
+.compare-panel-a .AgriMapContainer,
+.compare-panel-b .AgriMapContainer,
+.compare-panel-a .map-wrapper,
+.compare-panel-b .map-wrapper {
+  height: 100%;
+}
+
+.compare-panel-a .leaflet-host,
+.compare-panel-b .leaflet-host {
+  width: 100%;
+  height: 100%;
+}
+
+.survey-map-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.survey-map-panel .panel-alerts {
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.survey-map-panel .data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #ffffff;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+}
+
+.survey-map-panel .data-table th,
+.survey-map-panel .data-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 0.82rem;
+}
+
+.survey-map-panel .data-table th {
+  background: #f9fafb;
+  font-weight: 600;
+}
+
+.survey-map-panel .data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.survey-map-panel .btn-primary {
+  font-size: 0.78rem;
+  padding: 4px 8px;
+}
+
+.survey-map-panel .panel-alerts-header button {
+  font-size: 0.78rem;
+  padding: 4px 8px;
+}
+
+/* ===== Compare mode sliders ===== */
+.compare-slider-field input[type='range'] {
+  width: 100%;
+  accent-color: #16a34a;
+  cursor: pointer;
+}
+.compare-slider-field input[type='range']:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Camera mismatch warning banner */
+.compare-warning {
+  background: #fff5f5;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

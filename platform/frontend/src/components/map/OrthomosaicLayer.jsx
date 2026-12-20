@@ -121,9 +121,13 @@ export default function OrthomosaicLayer({
   survey = null,
   plot = null,
   opacity = 0.85,
+  processingStatus = null,
 }) {
   const demoImageUrl = useMemo(() => createDemoOrthomosaicDataUrl(), []);
   const source = useMemo(() => resolveOrthomosaicSource(survey, plot), [survey, plot]);
+
+  // NDVI/orthomosaic layer is only rendered once the survey processing is done.
+  if (processingStatus && processingStatus !== 'COMPLETED') return null;
 
   if (!visible || !source) return null;
 

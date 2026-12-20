@@ -1,19 +1,31 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import AgriMapContainer from '../../components/map/AgriMapContainer';
 import VectorFeatureLayer from '../../components/map/VectorFeatureLayer';
 import OrthomosaicLayer, { resolveOrthomosaicSource } from '../../components/map/OrthomosaicLayer';
 import MapLayerControl from '../../components/map/MapLayerControl';
+import SurveyMapPanel from '../../components/map/SurveyMapPanel';
+import useMapSync from '../../components/map/useMapSync';
 import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
 import { alertService } from '../../services/alertService';
 
+const MODE_SINGLE = 'single';
+const MODE_COMPARE = 'compare';
+
 export default function MapPage() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
+
   const initialPlotId = searchParams.get('plotId') || '';
   const initialSurveyId = searchParams.get('surveyId') || '';
   const initialAlertId = searchParams.get('alertId') || '';
+  const initialMode = searchParams.get('mode') || MODE_SINGLE;
+  const initialSurveyA = searchParams.get('surveyA') || '';
+  const initialSurveyB = searchParams.get('surveyB') || '';
+  const initialTimeA = searchParams.get('timeA') || '';
+  const initialTimeB = searchParams.get('timeB') || '';
   const focusUnitLat = searchParams.get('unitLat') || null;
   const focusUnitLon = searchParams.get('unitLon') || null;
   const focusUnitCode = searchParams.get('unitCode') || null;
@@ -22,6 +34,7 @@ export default function MapPage() {
   const [plots, setPlots] = useState([]);
   const [selectedPlotId, setSelectedPlotId] = useState(initialPlotId);
   const [surveys, setSurveys] = useState([]);
+  // Single-survey mode state
   const [selectedSurveyId, setSelectedSurveyId] = useState(initialSurveyId);
   const [surveyResults, setSurveyResults] = useState(null);
   const [alertsGeoJson, setAlertsGeoJson] = useState(null);
@@ -57,6 +70,25 @@ export default function MapPage() {
   });
   const [orthomosaicOpacity, setOrthomosaicOpacity] = useState(0.85);
 
+  // Comparison mode state
+  const [mode, setMode] = useState(initialMode);
+  const [surveyAId, setSurveyAId] = useState(initialSurveyA);
+  const [surveyBId, setSurveyBId] = useState(initialSurveyB);
+  // Independent per-panel time positions (ms since epoch) — each panel's slider
+  // can be dragged to a different time point.
+  const [timeA, setTimeA] = useState(initialTimeA ? Number(initialTimeA) : null);
+  const [timeB, setTimeB] = useState(initialTimeB ? Number(initialTimeB) : null);
+  // Camera filter of each compared survey (filled via onSurveyReady from panels).
+  const [cameraFilterA, setCameraFilterA] = useState(null);
+  const [cameraFilterB, setCameraFilterB] = useState(null);
+  // Leaflet map instances for pan/zoom sync in compare mode.
+  const [mapA, setMapA] = useState(null);
+  const [mapB, setMapB] = useState(null);
+
+  // Wire pan/zoom sync between the two compare maps unconditionally (Rules of Hooks).
+  // useMapSync returns null when either map is missing, safe to call every render.
+  useMapSync(mapA, mapB);
+
   useEffect(() => {
     plotService.list({ size: 50 }).then((res) => {
       setPlots(res.items);
@@ -72,6 +104,8 @@ export default function MapPage() {
     if (!selectedPlotId) {
       setSurveys([]);
       setSelectedSurveyId('');
+      setSurveyAId('');
+      setSurveyBId('');
       return;
     }
     surveyService.listByPlot(selectedPlotId).then((res) => {
@@ -79,9 +113,16 @@ export default function MapPage() {
       const hasRequestedSurvey =
         initialSurveyId && res.items.some((s) => s.id === initialSurveyId);
       setSelectedSurveyId(hasRequestedSurvey ? initialSurveyId : res.items[0]?.id || '');
+      // Pre-fill comparison selectors with the two most recent surveys of the plot.
+      const ordered = [...res.items].sort(
+        (a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0)
+      );
+      setSurveyAId(ordered[0]?.id || '');
+      setSurveyBId(ordered[1]?.id || '');
     });
   }, [selectedPlotId, initialSurveyId]);
 
+  // Single-survey data loading (unchanged behavior)
   useEffect(() => {
     let cancelled = false;
     if (!selectedSurveyId || selectedSurveyId.startsWith('demo-')) {
@@ -110,22 +151,28 @@ export default function MapPage() {
       }
     });
 
-    alertService.list({ surveyId: selectedSurveyId, size: 50 }).then((res) => {
-      if (cancelled) return;
-      setSurveyAlerts(res.items);
-      if (initialAlertId && !stateFocusAlert) {
-        const matched = res.items.find((a) => a.id === initialAlertId);
-        if (matched) {
-          setFocusTarget({
-            id: matched.id,
-            alertCode: matched.alertCode,
-            bounds: matched.bounds,
-            center: matched.center,
-            tick: Date.now(),
-          });
+    alertService
+      .list({ surveyId: selectedSurveyId, size: 50 })
+      .then((res) => {
+        if (!cancelled) {
+          setSurveyAlerts(res.items || []);
+          if (initialAlertId && !stateFocusAlert) {
+            const matched = (res.items || []).find((a) => a.id === initialAlertId);
+            if (matched) {
+              setFocusTarget({
+                id: matched.id,
+                alertCode: matched.alertCode,
+                bounds: matched.bounds,
+                center: matched.center,
+                tick: Date.now(),
+              });
+            }
+          }
         }
-      }
-    });
+      })
+      .catch(() => {
+        if (!cancelled) setSurveyAlerts([]);
+      });
 
     return () => {
       cancelled = true;
@@ -156,7 +203,7 @@ export default function MapPage() {
   );
 
   const handleToggleLayer = (key) => {
-    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+    setLayers((prev) => ({ ...prev, [key]: !prev[key]}));
   };
 
   const isPreviewOnly = Boolean(
@@ -164,27 +211,358 @@ export default function MapPage() {
   );
   const orthoStatus =
     orthomosaicSource && !orthomosaicSource.isDemo && !isSyntheticDemo
-      ? isPreviewOnly
-        ? 'PREVIEW'
-        : 'LIVE'
+      ? isPreviewOnly ? 'PREVIEW' : 'LIVE'
       : 'DEMO';
   const alertsStatus = alertsGeoJson && !isSyntheticDemo ? 'LIVE' : 'DEMO';
 
+  /* ------------------------------------------------------------------ */
+  /* Time extent + per-survey-at-time helpers (shared by both modes)    */
+  /* ------------------------------------------------------------------ */
+
+  const timeExtent = useMemo(() => {
+    const starts = surveys
+      .map((s) => s.startedAt)
+      .filter(Boolean)
+      .map((d) => new Date(d).getTime());
+    const ends = surveys
+      .map((s) => s.endedAt)
+      .filter(Boolean)
+      .map((d) => new Date(d).getTime());
+    if (!starts.length || !ends.length) return { min: null, max: null };
+    return {
+      min: new Date(Math.min(...starts)),
+      max: new Date(Math.max(...ends)),
+    };
+  }, [surveys]);
+
+  // Survey whose [startedAt, endedAt] contains time t; falls back to nearest by start.
+  const surveyAtTime = useMemo(
+    () => (t) => {
+      if (!timeExtent.min || !timeExtent.max) return null;
+      const covering = surveys.find((s) => {
+        const start = s.startedAt ? new Date(s.startedAt).getTime() : -Infinity;
+        const end = s.endedAt ? new Date(s.endedAt).getTime() : Infinity;
+        return start <= t && t <= end;
+      });
+      if (covering) return covering;
+      return (
+        [...surveys]
+          .sort(
+            (a, b) =>
+              Math.abs((a.startedAt ? new Date(a.startedAt).getTime() : 0) - t) -
+              Math.abs((b.startedAt ? new Date(b.startedAt).getTime() : 0) - t)
+          )[0] || null
+      );
+    },
+    [surveys, timeExtent.min, timeExtent.max]
+  );
+
+  // Default both compare sliders to the latest survey time on mount / plot change.
+  // Runs only on mount / plot / survey-list change — NOT on every slider drag — so
+  // dragging the single-mode timeline slider actually drives survey selection.
+  useEffect(() => {
+    if (!timeExtent.min || !timeExtent.max || surveys.length === 0) return;
+    const latestMs = timeExtent.max.getTime();
+    if (mode === MODE_COMPARE) {
+      if (timeA == null) setTimeA(latestMs);
+      if (timeB == null) setTimeB(latestMs);
+    } else {
+      if (timeA == null) setTimeA(latestMs);
+    }
+  }, [timeExtent.min, timeExtent.max, surveys, mode]);
+
+  const activeSurveysAt = useCallback(
+    (t) => {
+      if (!t) return surveys;
+      const ms = new Date(t).getTime();
+      return surveys.filter((s) => {
+        const start = s.startedAt ? new Date(s.startedAt).getTime() : -Infinity;
+        const end = s.endedAt ? new Date(s.endedAt).getTime() : Infinity;
+        return start <= ms && ms <= end;
+      });
+    },
+    [surveys]
+  );
+
+  const fmtDateTime = useCallback(
+    (iso) => {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    },
+    []
+  );
+
+  const fmtDate = useCallback(
+    (iso) => {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    },
+    []
+  );
+
+  const pushCompareUrl = useCallback(
+    (aId, bId, tA, tB) => {
+      const params = new URLSearchParams();
+      params.set('mode', MODE_COMPARE);
+      if (selectedPlotId) params.set('plotId', selectedPlotId);
+      if (aId) params.set('surveyA', aId);
+      if (bId) params.set('surveyB', bId);
+      if (tA != null) params.set('timeA', String(tA));
+      if (tB != null) params.set('timeB', String(tB));
+      navigate(`?${params.toString()}`);
+    },
+    [navigate, selectedPlotId]
+  );
+
+  const setSingleMode = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('mode', MODE_SINGLE);
+    if (selectedPlotId) params.set('plotId', selectedPlotId);
+    if (selectedSurveyId) params.set('surveyId', selectedSurveyId);
+    navigate(`?${params.toString()}`);
+    setMode(MODE_SINGLE);
+  }, [navigate, selectedPlotId, selectedSurveyId]);
+
+  const handleCompareSurveyChange = useCallback(
+    (panel, surveyId, timeMs) => {
+      if (panel === 'A') {
+        setSurveyAId(surveyId);
+        setTimeA(timeMs);
+        pushCompareUrl(surveyId, surveyBId, timeMs, timeB);
+      } else {
+        setSurveyBId(surveyId);
+        setTimeB(timeMs);
+        pushCompareUrl(surveyAId, surveyId, timeA, timeMs);
+      }
+    },
+    [surveyAId, surveyBId, timeA, timeB, pushCompareUrl]
+  );
+
+  /* ------------------------------------------------------------------ */
+  /* Render                                                             */
+  /* ------------------------------------------------------------------ */
+
+  const demoNotice = isDemo ? (
+    <span style={{ color: '#b45309', fontWeight: 600, fontSize: '0.85rem' }}>
+      Chế độ DEMO — chưa kết nối Backend
+    </span>
+  ) : !isDemo && isSyntheticDemo ? (
+    <span style={{ color: '#b45309', fontWeight: 600, fontSize: '0.85rem' }}>
+      Dữ liệu thử nghiệm tổng hợp (DEMO/MOCK từ agriscan demo) — chỉ phục vụ kiểm thử tích hợp
+    </span>
+  ) : null;
+
+  const canCompare = surveys.length >= 2;
+
+  if (mode === MODE_COMPARE) {
+    if (!canCompare) {
+      return (
+        <div>
+          <div className="page-header" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+            <div>
+              <h2>So sánh hai đợt khảo sát cạnh nhau</h2>
+              {demoNotice}
+            </div>
+            <div className="map-toolbar" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-primary" onClick={setSingleMode}>
+                ← Quay lại xem đơn lẻ
+              </button>
+            </div>
+          </div>
+          <div className="card" style={{ marginBottom: 12, color: '#6b7280' }}>
+            Vùng trồng này chỉ có <strong>{surveys.length}</strong> đợt khảo sát. Cần ít nhất
+            2 đợt để bật chế độ so sánh.
+          </div>
+        </div>
+      );
+    }
+
+    const surveyA = surveys.find((s) => s.id === surveyAId) || null;
+    const surveyB = surveys.find((s) => s.id === surveyBId) || null;
+
+    const cameraMismatch =
+      cameraFilterA && cameraFilterB && cameraFilterA !== cameraFilterB;
+
+    const timeMin = timeExtent.min ? timeExtent.min.getTime() : 0;
+    const timeMax = timeExtent.max ? timeExtent.max.getTime() : 0;
+
+    return (
+      <div>
+        <div className="page-header" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+          <div>
+            <h2>So sánh hai đợt khảo sát cạnh nhau</h2>
+            <p style={{ margin: 0, fontSize: '0.9rem', color: '#6b7280' }}>
+              Kéo thanh trượt trên mỗi bên để chọn thời điểm khác nhau, soi trực tiếp lớp ảnh
+              orthomosaic và cảnh báo trên hai bản đồ đồng bộ pan/zoom.
+            </p>
+            {demoNotice}
+          </div>
+          <div className="map-toolbar" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-primary" onClick={setSingleMode}>
+              ← Quay lại xem đơn lẻ
+            </button>
+          </div>
+        </div>
+
+        {cameraMismatch && (
+          <div className="card" style={{ marginBottom: 12, borderColor: '#fca5a5', background: '#fff5f5' }}>
+            <span style={{ color: '#b91c1c', fontWeight: 600 }}>
+              ⚠ Cảnh báo: hai đợt khảo sát đang sử dụng bộ lọc camera khác nhau
+              ({cameraFilterA} vs {cameraFilterB}) — không thể so sánh trực tiếp chỉ số NDVI.
+            </span>
+          </div>
+        )}
+
+        {/* Comparison toolbar: plot + two independent time sliders */}
+        <div className="card" style={{ marginBottom: 12, overflow: 'auto' }}>
+          <div className="map-toolbar" style={{ gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label className="toolbar-field">
+              <span>Vùng trồng (Plot):</span>
+              <select
+                value={selectedPlotId}
+                onChange={(e) => {
+                  setSelectedPlotId(e.target.value);
+                  setMode(MODE_COMPARE);
+                }}
+              >
+                {plots.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="toolbar-field compare-slider-field" style={{ minWidth: 260, flex: 1 }}>
+              <span>Đợt A — thời điểm:</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <input
+                  type="range"
+                  min={timeMin}
+                  max={timeMax}
+                  step={86400000} // 1 day
+                  value={timeA != null ? timeA : timeMax}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setTimeA(next);
+                    const s = surveyAtTime(next);
+                    handleCompareSurveyChange('A', s ? s.id : '', next);
+                  }}
+                  disabled={!timeExtent.min || !timeExtent.max}
+                />
+                <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{fmtDateTime(new Date(timeMin).toISOString())}</span>
+                  <span>
+                    {surveyA ? `${surveyA.surveyCode} · ${fmtDate(surveyA.startedAt)} → ${fmtDate(surveyA.endedAt)}` : '—'}
+                  </span>
+                  <span>{fmtDateTime(new Date(timeMax).toISOString())}</span>
+                </div>
+              </div>
+            </label>
+
+            <label className="toolbar-field compare-slider-field" style={{ minWidth: 260, flex: 1 }}>
+              <span>Đợt B — thời điểm:</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <input
+                  type="range"
+                  min={timeMin}
+                  max={timeMax}
+                  step={86400000} // 1 day
+                  value={timeB != null ? timeB : timeMax}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setTimeB(next);
+                    const s = surveyAtTime(next);
+                    handleCompareSurveyChange('B', s ? s.id : '', next);
+                  }}
+                  disabled={!timeExtent.min || !timeExtent.max}
+                />
+                <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{fmtDateTime(new Date(timeMin).toISOString())}</span>
+                  <span>
+                    {surveyB ? `${surveyB.surveyCode} · ${fmtDate(surveyB.startedAt)} → ${fmtDate(surveyB.endedAt)}` : '—'}
+                  </span>
+                  <span>{fmtDateTime(new Date(timeMax).toISOString())}</span>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div className="compare-container">
+          <SurveyMapPanel
+            surveyId={surveyAId}
+            plot={selectedPlot}
+            label="A"
+            opacity={0.85}
+            showPlots={layers.plots}
+            showAlerts={layers.alerts}
+            panelClass="compare-panel-a"
+            onMapReady={setMapA}
+            onSurveyReady={(s) => setCameraFilterA(s?.cameraFilter || null)}
+          />
+          <div className="compare-divider" />
+          <SurveyMapPanel
+            surveyId={surveyBId}
+            plot={selectedPlot}
+            label="B"
+            opacity={0.85}
+            showPlots={layers.plots}
+            showAlerts={layers.alerts}
+            panelClass="compare-panel-b"
+            onMapReady={setMapB}
+            onSurveyReady={(s) => setCameraFilterB(s?.cameraFilter || null)}
+          />
+        </div>
+
+        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="card">
+            <div className="page-header" style={{ marginBottom: 10 }}>
+              <h3>Cảnh báo — Đợt A</h3>
+            </div>
+            <SurveyAlertListCompact surveyId={surveyAId} />
+          </div>
+          <div className="card">
+            <div className="page-header" style={{ marginBottom: 10 }}>
+              <h3>Cảnh báo — Đợt B</h3>
+            </div>
+            <SurveyAlertListCompact surveyId={surveyBId} />
+          </div>
+        </div>
+
+        <div className="survey-status-bar" style={{ marginTop: 12 }}>
+          <span>
+            <strong>Chế độ:</strong> So sánh cạnh nhau (side-by-side)
+          </span>
+          <span>
+            <strong>Góc nhìn:</strong> Đồng bộ pan/zoom hai bên
+          </span>
+          <span>
+            <strong>Đợt A:</strong> {surveyA ? surveyA.surveyCode : '—'}
+          </span>
+          <span>
+            <strong>Đợt B:</strong> {surveyB ? surveyB.surveyCode : '—'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= SINGLE-SURVEY MODE (original behavior) ================= */
   return (
     <div>
       <div className="page-header" style={{ flexWrap: 'wrap' }}>
         <div>
           <h2>Bản đồ giám sát &amp; Lớp ảnh Orthomosaic</h2>
-          {isDemo && (
-            <span style={{ color: '#b45309', fontWeight: 600, fontSize: '0.85rem' }}>
-              Chế độ DEMO — chưa kết nối Backend
-            </span>
-          )}
-          {!isDemo && isSyntheticDemo && (
-            <span style={{ color: '#b45309', fontWeight: 600, fontSize: '0.85rem' }}>
-              Dữ liệu thử nghiệm tổng hợp (DEMO/MOCK từ agriscan demo) — chỉ phục vụ kiểm thử tích hợp
-            </span>
-          )}
+          {demoNotice}
         </div>
 
         <div className="map-toolbar">
@@ -195,9 +573,7 @@ export default function MapPage() {
               onChange={(e) => setSelectedPlotId(e.target.value)}
             >
               {plots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </label>
@@ -220,8 +596,60 @@ export default function MapPage() {
               )}
             </select>
           </label>
+
+          {surveys.length > 1 && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setMode(MODE_COMPARE);
+                navigate(
+                  `?mode=compare&plotId=${selectedPlotId || ''}&surveyA=${
+                    selectedSurveyId || ''
+                  }&surveyB=&timeA=${timeA || ''}&timeB=${timeA || ''}`
+                );
+              }}
+            >
+              So sánh hai đợt
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Timeline slider on its own full-width row (single mode). */}
+      {timeExtent.min && timeExtent.max && surveys.length > 0 ? (
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontWeight: 600, fontSize: '0.9rem', color: '#374151' }}>
+              Thời gian khảo sát
+            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <input
+                type="range"
+                min={timeExtent.min.getTime()}
+                max={timeExtent.max.getTime()}
+                step={86400000} // 1 day
+                value={timeA != null ? timeA : timeExtent.max.getTime()}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setTimeA(next);
+                  const s = surveyAtTime(next);
+                  if (s) setSelectedSurveyId(s.id);
+                }}
+              />
+              <div style={{ fontSize: '0.78rem', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
+                <span>{fmtDateTime(new Date(timeExtent.min).toISOString())}</span>
+                <span>
+                  {selectedSurvey
+                    ? `${selectedSurvey.surveyCode} · ${fmtDate(selectedSurvey.startedAt)} → ${fmtDate(selectedSurvey.endedAt)}`
+                    : '—'}
+                </span>
+                <span>{fmtDateTime(new Date(timeExtent.max).toISOString())}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {selectedSurvey && (
         <div className="survey-status-bar">
@@ -261,6 +689,7 @@ export default function MapPage() {
             survey={selectedSurvey}
             plot={selectedPlot}
             opacity={orthomosaicOpacity}
+            processingStatus={selectedSurvey?.processingStatus || null}
           />
           <VectorFeatureLayer
             plots={visiblePlots}
@@ -353,7 +782,9 @@ export default function MapPage() {
                           </div>
                         </>
                       ) : (
-                        <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginTop: 2 }}>Chưa xác định vị trí</div>
+                        <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginTop: 2 }}>
+                          Chưa xác định vị trí
+                        </div>
                       )}
                     </td>
                     <td>
@@ -392,5 +823,72 @@ export default function MapPage() {
         </table>
       </div>
     </div>
+  );
+}
+
+/**
+ * SurveyAlertListCompact - small read-only alert table for a survey,
+ * used inside the comparison view side-by-side cards.
+ */
+function SurveyAlertListCompact({ surveyId }) {
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(Boolean(surveyId));
+
+  useEffect(() => {
+    if (!surveyId || surveyId.startsWith('demo-')) {
+      setAlerts([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    alertService
+      .list({ surveyId, size: 50 })
+      .then((res) => {
+        setAlerts(res.items || []);
+        setLoading(false);
+      })
+      .catch(() => {
+        setAlerts([]);
+        setLoading(false);
+      });
+  }, [surveyId]);
+
+  if (loading) return <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>Đang tải…</div>;
+  if (!surveyId)
+    return <div style={{ color: '#9ca3af', fontSize: '0.85rem' }}>Chưa chọn đợt khảo sát.</div>;
+  if (alerts.length === 0)
+    return <div style={{ color: '#6b7280', fontSize: '0.85rem' }}>(không có cảnh báo)</div>;
+
+  return (
+    <table className="data-table compact-table" style={{ fontSize: '0.82rem' }}>
+      <thead>
+        <tr>
+          <th>Mã</th>
+          <th>Ô lưới</th>
+          <th>Chỉ số</th>
+          <th>Mức độ</th>
+          <th>Ưu tiên</th>
+        </tr>
+      </thead>
+      <tbody>
+        {alerts.map((alert) => {
+          const sev = (alert.severity || 'low').toLowerCase();
+          return (
+            <tr key={alert.id}>
+              <td>{alert.alertCode}</td>
+              <td>{alert.unitCode}</td>
+              <td>
+                {alert.indexName}:{' '}
+                {alert.observedValue != null ? Number(alert.observedValue).toFixed(3) : '—'}
+              </td>
+              <td>
+                <span className={`severity-badge ${sev}`}>{sev.toUpperCase()}</span>
+              </td>
+              <td>{alert.priorityScore != null ? Number(alert.priorityScore).toFixed(1) : '—'}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
