@@ -73,7 +73,6 @@ export default function SurveysPage() {
   const [editingSurvey, setEditingSurvey] = useState(null);
   const [focusUnit, setFocusUnit] = useState(null);
 
-  // ... (inside component)
   const handleUpdateSurvey = async (e) => {
     e.preventDefault();
     try {
@@ -120,8 +119,6 @@ export default function SurveysPage() {
     loadSurveys(filterPlotId, filterStatus);
   }, [filterPlotId, filterStatus]);
 
-  // Khi người dùng bấm "Xem trên bản đồ" từ bảng chỉ số theo ô lưới,
-  // điều hướng sang trang bản đồ và truyền tâm ô lưới để nhảy tới vị trí đó.
   useEffect(() => {
     if (!focusUnit) return;
     navigate(
@@ -130,6 +127,26 @@ export default function SurveysPage() {
       )}&unitLon=${encodeURIComponent(String(focusUnit.centerLon))}`
     );
   }, [focusUnit, navigate]);
+
+  useEffect(() => {
+    if (!selectedResults) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !editingSurvey) {
+        setSelectedResults(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedResults, editingSurvey]);
+
+  useEffect(() => {
+    if (!selectedResults) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [selectedResults]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -784,154 +801,219 @@ export default function SurveysPage() {
       )}
 
       {selectedResults && (
-        <div className="card" style={{ marginTop: 20 }}>
-          <div className="page-header" style={{ marginBottom: 10 }}>
-            <h3 style={{ margin: 0 }}>
-              Chi tiết kết quả Survey: <code>{selectedResults.surveyCode}</code>
-            </h3>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditingSurvey(selectedResults)}>
-                Chỉnh sửa thông tin
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setSelectedResults(null)}>
-                Đóng
-              </button>
-            </div>
-          </div>
+        <div
+          className="modal-overlay"
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}
+          onClick={() => setSelectedResults(null)}
+        >
+          <div
+            className="card"
+            style={{
+              width: '90vw',
+              maxWidth: '1152px',
+              maxHeight: '90vh',
+              margin: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Vùng cố định phía trên: tiêu đề, thông tin tổng quan, nút tải, tiêu đề mục, hàng tiêu đề bảng */}
+            <div style={{ flex: 'none' }}>
+              <div
+                className="page-header"
+                style={{
+                  position: 'sticky',
+                  top: '-16px',
+                  zIndex: 10,
+                  margin: '-16px -16px 10px',
+                  padding: '16px 16px 10px',
+                  backgroundColor: '#ffffff',
+                  borderBottom: '1px solid #e5e7eb',
+                  borderRadius: '10px 10px 0 0',
+                }}
+              >
+                <h3 style={{ margin: 0 }}>
+                  Chi tiết kết quả Survey: <code>{selectedResults.surveyCode}</code>
+                </h3>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditingSurvey(selectedResults)}>
+                    Chỉnh sửa thông tin
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setSelectedResults(null)}>
+                    Đóng
+                  </button>
+                </div>
+              </div>
 
-          <div className="survey-status-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', marginBottom: '16px' }}>
-            <span>
-              <strong>Plot:</strong> {selectedResults.plotName}
-            </span>
-            <span>
-              <strong>Trạng thái:</strong> {selectedResults.processingStatus}
-            </span>
-            <span>
-              <strong>Bắt đầu:</strong> {formatDateTime(selectedResults.startedAt || selectedResults.surveyDate)}
-            </span>
-            <span>
-              <strong>Kết thúc:</strong> {formatDateTime(selectedResults.endedAt)}
-            </span>
-            <span>
-              <strong>Người vận hành:</strong> {selectedResults.operator || '—'}
-            </span>
-            <span>
-              <strong>Bộ lọc:</strong> {selectedResults.cameraFilter || '—'}
-            </span>
-            <span>
-              <strong>Số ô phân tích:</strong> {selectedResults.analysisUnitCount}
-            </span>
-            <span>
-              <strong>Số cảnh báo:</strong> {selectedResults.alertCount}
-            </span>
-          </div>
+              <div className="survey-status-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', marginBottom: '16px' }}>
+                <span>
+                  <strong>Plot:</strong> {selectedResults.plotName}
+                </span>
+                <span>
+                  <strong>Trạng thái:</strong> {selectedResults.processingStatus}
+                </span>
+                <span>
+                  <strong>Bắt đầu:</strong> {formatDateTime(selectedResults.startedAt || selectedResults.surveyDate)}
+                </span>
+                <span>
+                  <strong>Kết thúc:</strong> {formatDateTime(selectedResults.endedAt)}
+                </span>
+                <span>
+                  <strong>Người vận hành:</strong> {selectedResults.operator || '—'}
+                </span>
+                <span>
+                  <strong>Bộ lọc:</strong> {selectedResults.cameraFilter || '—'}
+                </span>
+                <span>
+                  <strong>Số ô phân tích:</strong> {selectedResults.analysisUnitCount}
+                </span>
+                <span>
+                  <strong>Số cảnh báo:</strong> {selectedResults.alertCount}
+                </span>
+              </div>
 
-          <div className="file-links-row">
-            {[
-              ['Orthomosaic', selectedResults.orthomosaicDownloadUrl],
-              ['Ortho Preview', selectedResults.orthoPreviewUrl],
-              ['NDVI Raster', selectedResults.ndviDownloadUrl],
-              ['NDVI Preview', selectedResults.ndviPreviewUrl],
-              ['Vegetation Mask', selectedResults.vegetationMaskDownloadUrl],
-              ['Grid GeoJSON', selectedResults.gridDownloadUrl],
-              ['Statistics', selectedResults.statisticsDownloadUrl],
-              ['Alerts GeoJSON', selectedResults.alertsDownloadUrl],
-              ['Processing Report', selectedResults.processingReportDownloadUrl],
-            ]
-              .filter(([, url]) => Boolean(url))
-              .map(([label, url]) => (
-                <a
-                  key={label}
-                  href={surveyService.resolveFileUrl(url)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-sm"
-                  style={{ textDecoration: 'none', color: '#15803d' }}
-                >
-                  Tải {label}
-                </a>
-              ))}
-          </div>
+              <div className="file-links-row">
+                {[
+                  ['Orthomosaic', selectedResults.orthomosaicDownloadUrl],
+                  ['Ortho Preview', selectedResults.orthoPreviewUrl],
+                  ['NDVI Raster', selectedResults.ndviDownloadUrl],
+                  ['NDVI Preview', selectedResults.ndviPreviewUrl],
+                  ['Vegetation Mask', selectedResults.vegetationMaskDownloadUrl],
+                  ['Grid GeoJSON', selectedResults.gridDownloadUrl],
+                  ['Statistics', selectedResults.statisticsDownloadUrl],
+                  ['Alerts GeoJSON', selectedResults.alertsDownloadUrl],
+                  ['Processing Report', selectedResults.processingReportDownloadUrl],
+                ]
+                  .filter(([, url]) => Boolean(url))
+                  .map(([label, url]) => (
+                    <a
+                      key={label}
+                      href={surveyService.resolveFileUrl(url)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-sm"
+                      style={{ textDecoration: 'none', color: '#15803d' }}
+                    >
+                      Tải {label}
+                    </a>
+                  ))}
+              </div>
 
-          {selectedResults.indexValues?.length > 0 && (
-            <div style={{ marginTop: 14 }}>
-              <h4 style={{ margin: '0 0 8px' }}>
-                Thống kê chỉ số theo ô lưới ({selectedResults.indexValues.length} bản ghi)
-              </h4>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Unit Code</th>
-                    <th>Chỉ số</th>
-                    <th>Mean</th>
-                    <th>Median</th>
-                    <th>Std</th>
-                    <th>Min / Max</th>
-                    <th>Pixel</th>
-                    <th>Vị trí (Vĩ / Kinh độ)</th>
-                    <th>Hành động</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedResults.indexValues.slice(0, 20).map((iv) => {
-                    const lat = iv.centerLat != null ? iv.centerLat.toFixed(5) : '—';
-                    const lon = iv.centerLon != null ? iv.centerLon.toFixed(5) : '—';
-                    const hasPos = iv.centerLat != null && iv.centerLon != null;
-                    return (
-                      <tr key={iv.id}>
-                        <td><code>{iv.unitCode}</code></td>
-                        <td>{iv.indexName}</td>
-                        <td>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
-                        <td>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
-                        <td>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
-                        <td>
-                          {iv.minValue != null ? iv.minValue.toFixed(3) : '—'} /{' '}
-                          {iv.maxValue != null ? iv.maxValue.toFixed(3) : '—'}
-                        </td>
-                        <td>{iv.pixelCount ?? '—'}</td>
-                        <td>
-                          {hasPos ? (
-                            <span style={{ whiteSpace: 'nowrap' }}>
-                              {lat} / {lon}
-                            </span>
-                          ) : (
-                            <span style={{ color: '#9ca3af' }}>Chưa xác định</span>
-                          )}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={!hasPos}
-                            style={{ fontSize: '0.75rem', padding: '4px 8px' }}
-                            onClick={() =>
-                              hasPos &&
-                              setFocusUnit({
-                                unitCode: iv.unitCode,
-                                centerLat: iv.centerLat,
-                                centerLon: iv.centerLon,
-                              })
-                            }
-                          >
-                            Xem trên bản đồ
-                          </button>
-                        </td>
+              {selectedResults.indexValues?.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <h4 style={{ margin: '0 0 8px' }}>
+                    Thống kê chỉ số theo ô lưới ({selectedResults.indexValues.length} bản ghi)
+                  </h4>
+                  <table className="data-table" style={{ width: '100%', marginBottom: 0, tableLayout: 'fixed', borderBottom: 'none', borderRadius: '10px 10px 0 0' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '16%' }}>Unit Code</th>
+                        <th style={{ width: '8%' }}>Chỉ số</th>
+                        <th style={{ width: '10%' }}>Mean</th>
+                        <th style={{ width: '10%' }}>Median</th>
+                        <th style={{ width: '9%' }}>Std</th>
+                        <th style={{ width: '14%' }}>Min / Max</th>
+                        <th style={{ width: '7%' }}>Pixel</th>
+                        <th style={{ width: '17%' }}>Vị trí (Vĩ / Kinh độ)</th>
+                        <th style={{ width: '13%' }}>Hành động</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    </thead>
+                  </table>
+                </div>
+              )}
             </div>
-          )}
 
-          {selectedResults.processingReport && (
-            <div style={{ marginTop: 14 }}>
-              <h4 style={{ margin: '0 0 8px' }}>Processing Report (summary.json)</h4>
-              <pre className="json-preview">
-                {JSON.stringify(selectedResults.processingReport, null, 2)}
-              </pre>
+            {/* Vùng được phép cuộn dọc: dữ liệu bảng (tbody) và Processing Report */}
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              {selectedResults.indexValues?.length > 0 && (
+                <table className="data-table" style={{ width: '100%', tableLayout: 'fixed', borderRadius: '0 0 10px 10px' }}>
+                  <tbody>
+                    {selectedResults.indexValues.slice(0, 20).map((iv) => {
+                      const lat = iv.centerLat != null ? iv.centerLat.toFixed(5) : '—';
+                      const lon = iv.centerLon != null ? iv.centerLon.toFixed(5) : '—';
+                      const hasPos = iv.centerLat != null && iv.centerLon != null;
+                      return (
+                        <tr key={iv.id}>
+                          <td style={{ width: '16%' }}>
+                            {(() => {
+                              const sep = (iv.unitCode || '').indexOf(':');
+                              if (sep === -1) {
+                                return (
+                                  <code style={{ overflowWrap: 'anywhere' }}>{iv.unitCode || '—'}</code>
+                                );
+                              }
+                              return (
+                                <code>
+                                  {iv.unitCode.slice(0, sep)}
+                                  <span
+                                    style={{
+                                      display: 'block',
+                                      fontSize: '0.75rem',
+                                      color: '#6b7280',
+                                      overflowWrap: 'anywhere',
+                                    }}
+                                  >
+                                    {iv.unitCode.slice(sep + 1)}
+                                  </span>
+                                </code>
+                              );
+                            })()}
+                          </td>
+                          <td style={{ width: '8%', whiteSpace: 'nowrap' }}>{iv.indexName}</td>
+                          <td style={{ width: '10%' }}>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
+                          <td style={{ width: '10%' }}>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
+                          <td style={{ width: '9%' }}>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
+                          <td style={{ width: '14%' }}>
+                            {iv.minValue != null ? iv.minValue.toFixed(3) : '—'} /{' '}
+                            {iv.maxValue != null ? iv.maxValue.toFixed(3) : '—'}
+                          </td>
+                          <td style={{ width: '7%' }}>{iv.pixelCount ?? '—'}</td>
+                          <td style={{ width: '17%' }}>
+                            {hasPos ? (
+                              <span style={{ whiteSpace: 'nowrap' }}>
+                                {lat} / {lon}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#9ca3af' }}>Chưa xác định</span>
+                            )}
+                          </td>
+                          <td style={{ width: '13%' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={!hasPos}
+                              style={{ fontSize: '0.75rem', padding: '4px 8px' }}
+                              onClick={() =>
+                                hasPos &&
+                                setFocusUnit({
+                                  unitCode: iv.unitCode,
+                                  centerLat: iv.centerLat,
+                                  centerLon: iv.centerLon,
+                                })
+                              }
+                            >
+                              Xem trên bản đồ
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+
+              {selectedResults.processingReport && (
+                <div style={{ marginTop: 14 }}>
+                  <h4 style={{ margin: '0 0 8px' }}>Processing Report (summary.json)</h4>
+                  <pre className="json-preview">
+                    {JSON.stringify(selectedResults.processingReport, null, 2)}
+                  </pre>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
       {editingSurvey && (

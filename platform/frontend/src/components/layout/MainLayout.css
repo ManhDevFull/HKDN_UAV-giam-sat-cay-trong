@@ -4,7 +4,10 @@
   min-height: 100vh;
   background: #f4f7f5;
   color: #1f2937;
-  overflow: hidden;
+  /* overflow-x: clip thay cho overflow: hidden — vẫn chặn tràn ngang nhưng
+     KHÔNG tạo scroll container, nên position: sticky (thanh toolbar so sánh)
+     vẫn dính theo viewport thay vì bị nhốt trong .app-shell. */
+  overflow-x: clip;
 }
 
 .sidebar {
@@ -23,6 +26,92 @@
   box-sizing: border-box;
   overflow-y: auto;
   z-index: 100;
+  transition: width 0.22s ease;
+}
+
+.sidebar.sidebar-collapsed,
+.app-shell.sidebar-collapsed .sidebar {
+  width: 64px;
+  padding-inline: 8px;
+}
+
+/* Thu gọn: ẩn chữ, giữ icon/chữ cái đại diện */
+.app-shell.sidebar-collapsed .brand-text,
+.app-shell.sidebar-collapsed .nav-label,
+.app-shell.sidebar-collapsed .footer-text {
+  display: none;
+}
+
+/* Nút thu gọn nằm trong .brand:
+   - Mở: cùng hàng với logo + chữ, đẩy sang phải (margin-left:auto).
+   - Thu gọn: .brand chuyển phương dọc, nút nằm phía trên logo. */
+.sidebar-toggle {
+  order: 10;
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ecfdf5;
+  font-size: 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.sidebar-toggle:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.main-content {
+  flex: 1;
+  min-width: 0;
+  margin-left: 240px;
+  padding: 24px;
+  /* Bỏ overflow-y: auto (nội dung không bao giờ tràn trong main nên nó không
+     bao giờ tự cuộn — body mới là scroll container). Giữ overflow-y ở đây sẽ
+     nhốt position: sticky của toolbar so sánh trong một khối không cuộn,
+     khiến thanh không bao giờ dính mép trên viewport. */
+  box-sizing: border-box;
+  transition: margin-left 0.22s ease;
+}
+
+.app-shell.sidebar-collapsed .main-content {
+  margin-left: 64px;
+}
+
+.app-shell.sidebar-collapsed .brand {
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding-inline: 0;
+}
+
+.app-shell.sidebar-collapsed .sidebar-toggle {
+  order: -1;
+  margin-left: 0;
+}
+
+.app-shell.sidebar-collapsed .nav-link {
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.nav-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .brand {
@@ -70,6 +159,9 @@
   border-radius: 8px;
   font-weight: 500;
   transition: background 0.15s ease;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .nav-link:hover {
@@ -89,10 +181,11 @@
   text-align: center;
 }
 
+/* Block trùng với .main-content ở trên (giữ lại margin/padding, bỏ overflow-y
+   để không phá position: sticky của toolbar so sánh). */
 .main-content {
   flex: 1;
   margin-left: 240px;
   padding: 24px;
-  overflow-y: auto;
   box-sizing: border-box;
 }
