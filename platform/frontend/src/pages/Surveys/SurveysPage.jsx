@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { plotService } from '../../services/plotService';
 import { surveyService } from '../../services/surveyService';
@@ -148,6 +148,22 @@ export default function SurveysPage() {
     return () => {
       document.body.style.overflow = previousOverflow;
     };
+  }, [selectedResults]);
+
+  // Sắp xếp ô lưới: ô CÓ số liệu NDVI (mean khác null) lên đầu,
+  // ô đất trống / không có pixel (mean = null) xếp xuống cuối.
+  // Giúp người dùng thấy các ô có dữ liệu ngay thay vì 20 ô rỗng ở đầu.
+  const sortedIndexValues = useMemo(() => {
+    const raw = selectedResults?.indexValues || [];
+    const hasData = (iv) =>
+      iv.meanValue != null ||
+      iv.medianValue != null ||
+      iv.minValue != null ||
+      iv.maxValue != null;
+    const withData = [];
+    const empty = [];
+    raw.forEach((iv) => (hasData(iv) ? withData : empty).push(iv));
+    return [...withData, ...empty];
   }, [selectedResults]);
 
   const handleSubmit = async (e) => {
@@ -900,6 +916,31 @@ export default function SurveysPage() {
                   <h4 style={{ margin: '0 0 8px' }}>
                     Thống kê chỉ số theo ô lưới ({selectedResults.indexValues.length} bản ghi)
                   </h4>
+                  {(() => {
+                    const emptyCount = sortedIndexValues.filter(
+                      (iv) =>
+                        iv.meanValue == null &&
+                        iv.medianValue == null &&
+                        iv.minValue == null &&
+                        iv.maxValue == null
+                    ).length;
+                    if (emptyCount > 0 && emptyCount < sortedIndexValues.length) {
+                      return (
+                        <p
+                          style={{
+                            margin: '0 0 8px',
+                            fontSize: '0.82rem',
+                            color: '#6b7280',
+                          }}
+                        >
+                          {sortedIndexValues.length - emptyCount}/{sortedIndexValues.length} ô có
+                          số liệu NDVI; {emptyCount} ô đất trống / không có pixel được xếp xuống
+                          cuối.
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                   <table className="data-table" style={{ width: '100%', marginBottom: 0, tableLayout: 'fixed', borderBottom: 'none', borderRadius: '10px 10px 0 0' }}>
                     <thead>
                       <tr>
@@ -924,10 +965,15 @@ export default function SurveysPage() {
               {selectedResults.indexValues?.length > 0 && (
                 <table className="data-table" style={{ width: '100%', tableLayout: 'fixed', borderRadius: '0 0 10px 10px' }}>
                   <tbody>
-                    {selectedResults.indexValues.slice(0, 20).map((iv) => {
+                    {sortedIndexValues.slice(0, 20).map((iv) => {
                       const lat = iv.centerLat != null ? iv.centerLat.toFixed(5) : '—';
                       const lon = iv.centerLon != null ? iv.centerLon.toFixed(5) : '—';
                       const hasPos = iv.centerLat != null && iv.centerLon != null;
+                      const isEmptyUnit =
+                        iv.meanValue == null &&
+                        iv.medianValue == null &&
+                        iv.minValue == null &&
+                        iv.maxValue == null;
                       return (
                         <tr key={iv.id}>
                           <td style={{ width: '16%' }}>
@@ -955,7 +1001,14 @@ export default function SurveysPage() {
                               );
                             })()}
                           </td>
-                          <td style={{ width: '8%', whiteSpace: 'nowrap' }}>{iv.indexName}</td>
+                          <td style={{ width: '8%', whiteSpace: 'nowrap' }}>
+                            {iv.indexName}
+                            {isEmptyUnit && (
+                              <span style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
+                                {' '}· Đất trống
+                              </span>
+                            )}
+                          </td>
                           <td style={{ width: '10%' }}>{iv.meanValue != null ? iv.meanValue.toFixed(4) : '—'}</td>
                           <td style={{ width: '10%' }}>{iv.medianValue != null ? iv.medianValue.toFixed(4) : '—'}</td>
                           <td style={{ width: '9%' }}>{iv.stdValue != null ? iv.stdValue.toFixed(4) : '—'}</td>
